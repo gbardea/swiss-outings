@@ -74,7 +74,7 @@ const screens = {
     const html = () => `<div class="ob ob-welcome"><div class="ob-hero">${collageHTML(previewEvents)}<div class="ob-fade"></div></div>
       <div class="ob-card ob-wcard">
         <div class="ob-brand"><span class="cross">${X}</span><h1>Swiss Outings</h1></div>
-        ${p.invite||p.join?`<p class="ob-invited">🎉 You've been invited</p>`:""}
+        ${p.join?`<p class="ob-invited">💛 Your partner invited you to plan together</p>`:p.invite?`<p class="ob-invited">🎉 A friend invited you</p>`:""}
         <p class="ob-lead">Concerts, carnivals, cow parades and village gigs across Switzerland, found for you every morning. Free.</p>
         <ul class="ob-points">
           ${cov?`<li><b>${cov.events.toLocaleString("en-US").replace(/,/g,"’")}</b> upcoming events at <b>${cov.venues}</b> venues in ${cov.towns} towns and villages</li>
@@ -253,7 +253,7 @@ const screens = {
 let codeSentAt = 0;
 const DOMAINS=["gmail.com","icloud.com","hotmail.com","outlook.com","yahoo.com","bluewin.ch","gmx.ch","gmx.net","sunrise.ch","me.com","proton.me","protonmail.com","hispeed.ch","live.com","web.de"];
 function lev(a,b){ const d=Array.from({length:a.length+1},(_,i)=>[i]); for(let j=1;j<=b.length;j++) d[0][j]=j; for(let i=1;i<=a.length;i++) for(let j=1;j<=b.length;j++) d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)); return d[a.length][b.length]; }
-function emailTypo(email){ const [u,dom]=email.split("@"); if(!dom||DOMAINS.includes(dom)) return null; let best=null; for(const d of DOMAINS){ const k=lev(dom,d); if(k>0 && k<=2 && (!best||k<best.k)) best={k,d}; } return best ? u+"@"+best.d : null; }
+function emailTypo(email){ const [u,dom0]=email.split("@"); if(!dom0) return null; const fixed=dom0.replace(/\.(con|cmo|cm|comm|coom|ocm|vom|xom|om|cpm)$/,".com").replace(/\.(chh|cj|hc)$/,".ch"); if(fixed!==dom0) return u+"@"+fixed; const dom=dom0; if(DOMAINS.includes(dom)) return null; let best=null; for(const d of DOMAINS){ const k=lev(dom,d); if(k>0 && k<=2 && (!best||k<best.k)) best={k,d}; } return best ? u+"@"+best.d : null; }
 function showTypo(sugg, mode){ const box=document.createElement("p"); box.className="ob-msg ok"; box.setAttribute("role","alert"); box.innerHTML=`Did you mean <a href="#" id="tyY"><b>${esc(sugg)}</b></a>? If not, tap “Email me a code” again.`; const old=$("#f .ob-msg"); if(old) old.remove(); $("#f button[type=submit]").before(box); $("#tyY").onclick=e=>{ e.preventDefault(); $("#em").value=sugg; $("#f").dataset.typoOk="1"; $("#f").requestSubmit(); }; }
 
 /* ---------- data ---------- */
