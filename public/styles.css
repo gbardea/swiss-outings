@@ -854,3 +854,12 @@ button.st-sample{cursor:pointer}
 .ob-check small{color:var(--muted)}
 /* The header's blur effect would trap the fixed filters drawer inside the header on computers: switch it off while the drawer is open */
 body.filters-open header.top{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg)}
+
+/* email-code sign-in */
+.ob-google{justify-content:center;gap:10px;min-height:50px;border-radius:14px;width:100%;background:var(--surface);border:1.5px solid var(--line);font-weight:600;font-size:16px}
+.ob-google svg{width:20px;height:20px;flex:none}
+.ob-or{display:flex;align-items:center;gap:10px;color:var(--muted);font:600 11px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;margin:-2px 0}
+.ob-or::before,.ob-or::after{content:"";flex:1;height:1px;background:var(--line)}
+.ob-inp input.ob-otp{font:700 30px/1 var(--f-mono);letter-spacing:.35em;text-align:center;padding:14px 8px}
+.ob-inp input.ob-otp::placeholder{letter-spacing:.35em;color:var(--line)}
+.ob-foot a.off{color:var(--muted);pointer-events:none;font-weight:500}

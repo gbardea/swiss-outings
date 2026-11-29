@@ -21,6 +21,11 @@ const pending = () => cacheGet("pending") || {};
 function friendly(m){
   m = String(m||"");
   if(/aal2|mfa/i.test(m)) return "Enter the 6-digit code from your authenticator app first.";
+  if(/token has expired|otp.*(expired|invalid)|invalid.*(token|otp)/i.test(m)) return "That code is wrong or has expired. Check the newest email, or send a new code.";
+  const w=m.match(/after (\d+) seconds?/i); if(w) return "Please wait "+w[1]+" seconds before asking for another code.";
+  if(/signups not allowed/i.test(m)) return "New sign-ups are paused right now. Please try again later.";
+  if(/email address .* invalid|unable to validate email/i.test(m)) return "Please check your email address.";
+  if(/error sending|smtp/i.test(m)) return "We couldn't send the email just now. Please try again in a minute.";
   if(/invalid login credentials/i.test(m)) return "That email and password don't match. Try again, or reset your password.";
   if(/email not confirmed/i.test(m)) return "Please confirm your email first. Tap the link we sent you.";
   if(/already registered|already exists/i.test(m)) return "You already have an account with this email. Sign in instead.";
@@ -35,7 +40,7 @@ function friendly(m){
 /* ---------- gate shell ---------- */
 const X = '<svg viewBox="0 0 12 12"><path d="M4.5 1h3v3.5H11v3H7.5V11h-3V7.5H1v-3h3.5z" fill="#fff"/></svg>';
 function gate(html){ const g=$("#gate"); g.hidden=!html; g.innerHTML=html||""; document.body.classList.toggle("gated", !!html); if(html){ g.scrollTop=0; } }
-function dots(n){ return `<div class="ob-steps" aria-label="Step ${n} of 3">${["Account","About you","Install"].map((l,i)=>`<span class="${i+1<n?"done":i+1===n?"on":""}"><i></i>${l}</span>`).join("")}</div>`; }
+function dots(n){ return `<div class="ob-steps" aria-label="Step ${n} of 3">${["Email","Code","Your name"].map((l,i)=>`<span class="${i+1<n?"done":i+1===n?"on":""}"><i></i>${l}</span>`).join("")}</div>`; }
 function card(inner, opts={}){ return `<div class="ob"><div class="ob-card ${opts.wide?"wide":""}">${opts.back?`<button class="ob-back" type="button" data-go="${opts.back}" aria-label="Back">‹ Back</button>`:""}${inner}</div></div>`; }
 function field(id, label, attrs, extra){ return `<div class="ob-field"><label for="${id}">${label}</label><div class="ob-inp"><input id="${id}" ${attrs}>${extra||""}</div></div>`; }
 function msgBox(m, kind){ return m ? `<p class="ob-msg ${kind||"err"}" role="alert">${esc(m)}</p>` : ""; }
@@ -63,7 +68,6 @@ function collageHTML(list){
 }
 
 /* ---------- screens ---------- */
-let pw = null, pwEmail = null; // kept in memory only, to continue automatically after email confirmation
 const screens = {
   async welcome(){
     const p = pending();
@@ -79,8 +83,8 @@ const screens = {
           <li>Tickets, prices and calendar invites in one tap</li>
         </ul>
         <button class="ob-how" type="button" data-go="story">How it works and what we cover ›</button>
-        <button class="btn primary ob-cta" type="button" data-go="signup">Get started</button>
-        <button class="btn ob-ghost" type="button" data-go="signin">I already have an account</button>
+        <button class="btn primary ob-cta" type="button" data-go="signup">Get started, it's free</button>
+        <button class="btn ob-ghost" type="button" data-go="login">I already have an account</button>
       </div></div>`;
     let cov = null;
     gate(html());
@@ -94,41 +98,67 @@ const screens = {
     A.track && A.track("story", null, {from:"welcome"});
   },
 
-  signup(m){
-    gate(card(`${dots(1)}<h2>Create your account</h2><p class="ob-sub">Use the email you check on this phone. We'll send a link to confirm it.</p>
+  signup(m){ return screens.email(m, "new"); },
+  login(m){ return screens.email(m, "back"); },
+
+  /* Step 1: email. One code works for new and existing accounts. */
+  email(m, mode){
+    mode = mode || "new"; const isNew = mode==="new"; const p = pending();
+    const google = C.google && !window.SO_native.isNative;
+    gate(card(`${isNew?dots(1):`<div class="ob-brand sm"><span class="cross">${X}</span><h1>Swiss Outings</h1></div>`}
+      <h2>${isNew?(p.join?"Join your partner":"Create your free account"):"Welcome back"}</h2>
+      <p class="ob-sub">${isNew?"No password needed. We'll email you a 6-digit code.":"We'll email you a 6-digit code to sign in."}</p>
+      ${google?`<button class="btn ob-google" type="button" id="gBtn"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button><div class="ob-or"><span>or</span></div>`:""}
       <form id="f" class="ob-form" novalidate>
-        ${field("em","Email",`type="email" autocomplete="email" inputmode="email" required value="${esc(cacheGet("email")||"")}"`)}
-        ${field("pw","Password",`type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"`, eye("pw"))}
+        ${field("em","Email",`type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" required value="${esc(cacheGet("email")||"")}"`)}
         ${msgBox(m)}
-        <button class="btn primary ob-cta" type="submit">Create account</button>
+        <button class="btn primary ob-cta" type="submit">Email me a code</button>
       </form>
-      <p class="ob-foot">Already have one? <a href="#" data-go="signin">Sign in</a></p>
-      <p class="ob-foot small">By creating an account you agree to our <a href="/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>`, {back:"welcome"}));
-    $("#em").value ? $("#pw").focus() : $("#em").focus();
+      <p class="ob-foot">${isNew?`Already have an account? <a href="#" data-go="login">Sign in</a>`:`New here? <a href="#" data-go="signup">Create an account</a>`} · <a href="#" data-go="signin">Use a password</a></p>
+      ${isNew?`<p class="ob-foot small">By continuing you agree to our <a href="/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>`:""}`, {back:"welcome"}));
+    const g=$("#gBtn"); if(g) g.onclick = async () => { busy(g,true,"Opening Google…"); A.track("auth_google"); const {error}=await sb.auth.signInWithOAuth({provider:"google", options:{redirectTo: location.origin+"/"}}); if(error){ busy(g,false); screens.email(friendly(error.message), mode); } };
+    $("#em").focus();
     $("#f").onsubmit = async ev => {
-      ev.preventDefault(); const email=$("#em").value.trim(), pass=$("#pw").value;
-      if(!/^\S+@\S+\.\S+$/.test(email)) return screens.signup("Please enter a valid email address.");
-      if(pass.length<8) return screens.signup("Please use at least 8 characters for your password.");
-      cacheSet("email", email); const b=ev.target.querySelector("button[type=submit]"); busy(b,true,"Creating your account…");
-      const r = await sb.auth.signUp({ email, password: pass, options:{ emailRedirectTo: window.SO_native.origin + "/?confirmed=1" } });
+      ev.preventDefault(); const email=$("#em").value.trim().toLowerCase();
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return screens.email("Please check your email address.", mode);
+      const typo = emailTypo(email); if(typo && !ev.target.dataset.typoOk){ ev.target.dataset.typoOk="1"; return showTypo(typo, mode); }
+      cacheSet("email", email); const b=ev.target.querySelector("button[type=submit]"); busy(b,true,"Sending your code…");
+      const r = await sb.auth.signInWithOtp({ email, options:{ shouldCreateUser:true, emailRedirectTo: window.SO_native.origin+"/" } });
       busy(b,false);
-      if(r.error) return screens.signup(friendly(r.error.message));
-      if(r.data && r.data.user && Array.isArray(r.data.user.identities) && r.data.user.identities.length===0) return screens.signin("You already have an account with this email. Sign in below.");
-      if(!r.data.session){ pw=pass; pwEmail=email; return screens.checkEmail(email); }
-      start();
+      if(r.error) return screens.email(friendly(r.error.message), mode);
+      codeSentAt = Date.now(); A.track("auth_code_sent", null, {mode});
+      screens.code(email, mode);
     };
   },
 
-  checkEmail(email, note){
-    email = email || pwEmail || cacheGet("email") || "";
-    const mail = IG.isIOS ? `<a class="btn ob-ghost" href="message://">Open Mail</a>` : /gmail\.com$/i.test(email) ? `<a class="btn ob-ghost" href="https://mail.google.com/mail/u/0/#search/from%3Asupabase" target="_blank" rel="noopener">Open Gmail</a>` : "";
-    gate(card(`${dots(1)}<div class="ob-env" aria-hidden="true"><svg viewBox="0 0 64 48"><rect x="2" y="2" width="60" height="44" rx="7" fill="#FFE14D" stroke="#14181D" stroke-width="3"/><path d="M4 6l28 22L60 6" fill="none" stroke="#14181D" stroke-width="3" stroke-linejoin="round"/></svg><span class="ob-ping"></span></div>
-      <h2>Check your inbox</h2><p class="ob-sub">We sent a confirmation link to <b>${esc(email)}</b>. Tap it, then come back here.${pw?" This screen will continue by itself.":""}</p>
-      ${msgBox(note, "ok")}
-      <div class="ob-btns">${mail}<button class="btn primary ob-cta" type="button" id="iveConfirmed">I've confirmed, continue</button></div>
-      <p class="ob-foot">Nothing arrived? Check spam, or <a href="#" id="resend">send it again</a>. · <a href="#" data-go="signup">Use a different email</a></p>`));
-    $("#resend").onclick = async e => { e.preventDefault(); const {error}=await sb.auth.resend({type:"signup", email, options:{emailRedirectTo: window.SO_native.origin + "/?confirmed=1"}}); screens.checkEmail(email, error?friendly(error.message):"Sent again. It can take a minute."); };
-    $("#iveConfirmed").onclick = async () => { if(!(await tryAutoSignIn())) screens.signin("Great! Now sign in with your password.", email); };
+  /* Step 2: the 6-digit code from the email */
+  code(email, mode, m, ok){
+    email = email || cacheGet("email") || ""; mode = mode || "new";
+    const mail = IG.isIOS ? `<a class="btn ob-ghost" href="message://">Open Mail</a>` : /@(gmail|googlemail)\.com$/i.test(email) ? `<a class="btn ob-ghost" href="https://mail.google.com/mail/u/0/#search/swiss+outings+code" target="_blank" rel="noopener">Open Gmail</a>` : "";
+    gate(card(`${mode==="new"?dots(2):""}<h2>Check your email</h2>
+      <p class="ob-sub">We sent a 6-digit code to <b>${esc(email)}</b>. Type it here.</p>
+      <form id="f" class="ob-form" novalidate>
+        <div class="ob-field"><label for="otp">Code</label><div class="ob-inp"><input id="otp" class="ob-otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="8" placeholder="••••••" aria-describedby="otpHelp"></div></div>
+        ${msgBox(m, ok?"ok":"err")}
+        <button class="btn primary ob-cta" type="submit">Continue</button>
+        ${mail}
+      </form>
+      <p class="ob-foot" id="otpHelp">Not there? Check spam. <a href="#" id="resend">Send a new code</a> · <a href="#" id="chg">Change email</a></p>`, {back: mode==="new"?"signup":"login"}));
+    const inp=$("#otp"); inp.focus();
+    const submit = async () => {
+      const token = inp.value.replace(/\D/g,""); if(token.length<6) return screens.code(email, mode, "The code has 6 digits. Check the email we just sent.");
+      const b=$("#f button[type=submit]"); busy(b,true,"Checking…"); inp.disabled=true;
+      const r = await sb.auth.verifyOtp({ email, token, type:"email" });
+      if(r.error){ busy(b,false); return screens.code(email, mode, friendly(r.error.message)); }
+      A.track("auth_verified", null, {mode}); start();
+    };
+    inp.addEventListener("input", () => { const v=inp.value.replace(/\D/g,""); if(v!==inp.value) inp.value=v; if(v.length===6 || v.length===8) submit(); });
+    $("#f").onsubmit = e => { e.preventDefault(); submit(); };
+    $("#chg").onclick = e => { e.preventDefault(); screens.email(null, mode); };
+    const rs=$("#resend");
+    const tick = () => { const left = 60 - Math.floor((Date.now()-codeSentAt)/1000); if(!document.body.contains(rs)) return; if(left>0){ rs.textContent=`Send a new code (${left}s)`; rs.classList.add("off"); setTimeout(tick,1000); } else { rs.textContent="Send a new code"; rs.classList.remove("off"); } };
+    tick();
+    rs.onclick = async e => { e.preventDefault(); if(rs.classList.contains("off")) return; rs.textContent="Sending…"; const {error}=await sb.auth.signInWithOtp({email, options:{shouldCreateUser:true, emailRedirectTo: window.SO_native.origin+"/"}}); if(!error) codeSentAt=Date.now(); screens.code(email, mode, error?friendly(error.message):"New code sent. Use the newest email.", !error); };
   },
 
   signin(m, emailPrefill){
@@ -139,7 +169,7 @@ const screens = {
         ${msgBox(m, /^Great|^Password|^Sent/.test(m||"")?"ok":"err")}
         <button class="btn primary ob-cta" type="submit">Sign in</button>
       </form>
-      <p class="ob-foot"><a href="#" data-go="reset">Forgot password?</a> · New here? <a href="#" data-go="signup">Create an account</a></p>`, {back:"welcome"}));
+      <p class="ob-foot"><a href="#" data-go="login">Email me a code instead</a> · <a href="#" data-go="reset">Forgot password?</a></p>`, {back:"login"}));
     ($("#em").value ? $("#pw") : $("#em")).focus();
     $("#f").onsubmit = async ev => {
       ev.preventDefault(); const email=$("#em").value.trim(); cacheSet("email",email);
@@ -173,17 +203,15 @@ const screens = {
 
   profile(m, showJoin){
     const p = pending(); const joining = !!p.join || !!showJoin;
-    gate(card(`${dots(2)}<h2>About you</h2><p class="ob-sub">${p.join?"Your partner's code is filled in. Just add your first name.":p.invite?"You were invited by a friend. Add your name and you're in.":"How should the app greet you?"}</p>
+    gate(card(`${dots(3)}<h2>${p.join?"Almost there":"What should we call you?"}</h2><p class="ob-sub">${p.join?"You'll join your partner's household and see each other's picks.":p.invite?"You were invited by a friend. Add your name and you're in.":"Just your first name. That's the last step."}</p>
       <form id="f" class="ob-form" novalidate>
         ${field("nm","Your first name",`required autocomplete="given-name" autocapitalize="words" value="${esc(cacheGet("name")||"")}"`)}
-        ${joining
-          ? field("jc","Your partner's household code",`autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="8 letters, from your partner's Settings" value="${esc(p.join||"")}" ${p.join?"readonly":""}`)
-          : field("hn","Household name (optional)",`placeholder="e.g. The Müllers" autocapitalize="words"`)}
+        ${joining && !p.join ? field("jc","Your partner's household code",`autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="From your partner: Settings → Invite"`) : ""}
         <label class="ob-check"><input type="checkbox" id="obWeekly" checked> <span>📬 Email me the best picks every Sunday <small>(one click to stop)</small></span></label>
         ${msgBox(m)}
-        <button class="btn primary ob-cta" type="submit">Continue</button>
+        <button class="btn primary ob-cta" type="submit">Show me events</button>
       </form>
-      <p class="ob-foot">${joining?(p.join?"":`<a href="#" id="obNew">Start my own household instead</a> · `):`Is your partner already on Swiss Outings? <a href="#" id="obJoin">Join their household</a> · `}<a href="#" id="obOut">Sign out</a></p>`));
+      <p class="ob-foot">${p.join?"":joining?`<a href="#" id="obNew">I'm not joining anyone</a> · `:`Partner already on Swiss Outings? <a href="#" id="obJoin">Join their household</a> · `}<a href="#" id="obOut">Sign out</a></p>`));
     $("#obOut").onclick = async e => { e.preventDefault(); await sb.auth.signOut(); cacheSet("pending",null); location.href="/"; };
     const j=$("#obJoin"); if(j) j.onclick = e => { e.preventDefault(); cacheSet("name",$("#nm").value.trim()); screens.profile(null,true); };
     const n=$("#obNew"); if(n) n.onclick = e => { e.preventDefault(); cacheSet("name",$("#nm").value.trim()); screens.profile(null,false); };
@@ -191,16 +219,22 @@ const screens = {
     $("#f").onsubmit = async ev => {
       ev.preventDefault(); const name=$("#nm").value.trim(); if(!name) return screens.profile("Please add your first name.", joining);
       cacheSet("name", name);
-      const b=ev.target.querySelector("button[type=submit]"); busy(b,true);
-      const r = joining ? await sb.rpc("join_household",{p_code:$("#jc").value, p_name:name})
-                        : await sb.rpc("create_household",{p_household_name:$("#hn").value, p_name:name, p_invite:p.invite||null});
+      const code = p.join || ($("#jc") && $("#jc").value.trim());
+      if(joining && !code) return screens.profile("Add your partner's household code, or tap “I'm not joining anyone”.", true);
+      const b=ev.target.querySelector("button[type=submit]"); busy(b,true,"Setting you up…");
+      let r = joining ? await sb.rpc("join_household",{p_code:code, p_name:name})
+                      : await sb.rpc("create_household",{p_household_name:name+"'s household", p_name:name, p_invite:p.invite||null});
+      if(!joining && r.error && /invite/i.test(r.error.message) && p.invite){ cacheSet("pending",null); r = await sb.rpc("create_household",{p_household_name:name+"'s household", p_name:name, p_invite:null}); }
       busy(b,false);
+      if(joining && (r.error || !r.data)){
+        if(p.join){ cacheSet("pending",null); return screens.profile("That partner link has expired or was mistyped. Ask your partner to send it again, or continue on your own and join later from Settings.", false); }
+        return screens.profile("We couldn't find that household code. Check it with your partner (Settings → Invite).", true);
+      }
       if(r.error) return screens.profile(friendly(r.error.message), joining);
-      if(joining && !r.data) return screens.profile("We couldn't find that household code. Check it with your partner (Settings → Your household).", true);
       A.track("sign_up", null, {joined: joining ? "partner" : (p.invite ? "friend-invite" : "new")});
       try{ const {data:{user}}=await sb.auth.getUser(); const on=!!($("#obWeekly")&&$("#obWeekly").checked); if(user) await sb.from("email_prefs").upsert({user_id:user.id, weekly:on, updated_at:new Date().toISOString()}); A.track("newsletter", null, {on, from:"signup"}); }catch(x){}
       cacheSet("pending", null); history.replaceState(null,"","/"+(cacheGet("openEvent")?"?e="+encodeURIComponent(cacheGet("openEvent")):""));
-      cacheSet("needsInstall", 1);
+      cacheSet("justJoined", 1);
       start();
     };
   },
@@ -216,13 +250,11 @@ const screens = {
   }
 };
 
-async function tryAutoSignIn(){
-  if(!pw || !pwEmail) return false;
-  const r = await sb.auth.signInWithPassword({ email: pwEmail, password: pw });
-  if(r.error) return false;
-  pw = null; start(); return true;
-}
-document.addEventListener("visibilitychange", () => { if(!document.hidden && pw) tryAutoSignIn(); });
+let codeSentAt = 0;
+const DOMAINS=["gmail.com","icloud.com","hotmail.com","outlook.com","yahoo.com","bluewin.ch","gmx.ch","gmx.net","sunrise.ch","me.com","proton.me","protonmail.com","hispeed.ch","live.com","web.de"];
+function lev(a,b){ const d=Array.from({length:a.length+1},(_,i)=>[i]); for(let j=1;j<=b.length;j++) d[0][j]=j; for(let i=1;i<=a.length;i++) for(let j=1;j<=b.length;j++) d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)); return d[a.length][b.length]; }
+function emailTypo(email){ const [u,dom]=email.split("@"); if(!dom||DOMAINS.includes(dom)) return null; let best=null; for(const d of DOMAINS){ const k=lev(dom,d); if(k>0 && k<=2 && (!best||k<best.k)) best={k,d}; } return best ? u+"@"+best.d : null; }
+function showTypo(sugg, mode){ const box=document.createElement("p"); box.className="ob-msg ok"; box.setAttribute("role","alert"); box.innerHTML=`Did you mean <a href="#" id="tyY"><b>${esc(sugg)}</b></a>? If not, tap “Email me a code” again.`; const old=$("#f .ob-msg"); if(old) old.remove(); $("#f button[type=submit]").before(box); $("#tyY").onclick=e=>{ e.preventDefault(); $("#em").value=sugg; $("#f").dataset.typoOk="1"; $("#f").requestSubmit(); }; }
 
 /* ---------- data ---------- */
 function mapEvent(row){ const e=Object.assign({}, row.data); e.id=row.id; if(row.first_seen) e.firstSeen=row.first_seen; return e; }
@@ -279,8 +311,8 @@ async function start(){
   const { data:{ session } } = await sb.auth.getSession();
   if(!session){
     const p=pending();
-    if(params.get("confirmed")) return screens.signin("Great! Your email is confirmed. Sign in to continue.");
-    return (p.invite||p.join) ? screens.welcome() : (cacheGet("email") ? screens.signin() : screens.welcome());
+    if(params.get("confirmed")) return screens.login("Your email is confirmed. Get a code to sign in.");
+    return (p.invite||p.join) ? screens.welcome() : (cacheGet("email") ? screens.login() : screens.welcome());
   }
   S.uid = session.user.id; S.email = session.user.email || "";
   const mem = await sb.from("members").select("user_id,household_id,display_name,is_admin").eq("user_id", S.uid).maybeSingle();
@@ -291,7 +323,8 @@ async function start(){
   const codes = await sb.rpc("my_codes"); if(codes.data && codes.data[0]) Object.assign(S.household, codes.data[0]);
   const ms = await sb.from("members").select("user_id,display_name,is_admin").eq("household_id", S.household.id);
   S.members={}; (ms.data||[]).forEach(m=>S.members[m.user_id]=m);
-  if(cacheGet("needsInstall") && !IG.isStandalone()) screens.install(); else gate(null);
+  gate(null); cacheSet("needsInstall", null);
+  if(cacheGet("justJoined")){ cacheSet("justJoined", null); try{ localStorage.removeItem("so.igDismissed"); }catch(x){} setTimeout(()=>A.toast("Welcome"+(cacheGet("name")?", "+cacheGet("name"):"")+"! Tap ♥ on anything you like."), 600); }
   const cached=cacheGet("events"); if(cached && !S.events.length){ S.events=cached; S.loaded=true; A.render(); }
   try{
     await Promise.all([loadEvents(), loadConfig()]);
@@ -306,7 +339,7 @@ async function start(){
   if(params.get("cal")){ A.toast(params.get("cal")==="connected" ? "Calendar connected. Tap “When can we go?” on any event." : "Couldn't connect the calendar. Please try again."); history.replaceState(null,"","/"); }
   const ev = cacheGet("openEvent");
   if(ev){ cacheSet("openEvent", null); history.replaceState(null,"","/"); if(S.events.some(x=>x.id===ev)) A.openSheet(ev); else A.toast("That event has finished or was removed."); }
-  else if(!cacheGet("needsInstall")) A.maybeShowTips();
+  else A.maybeShowTips();
 }
 let pwRecovery=false;
 sb.auth.onAuthStateChange((ev)=>{ if(ev==="PASSWORD_RECOVERY" && !pwRecovery){ pwRecovery=true; screens.newPassword(); } });
