@@ -90,7 +90,7 @@ document.addEventListener("click", ev => {
   const t = ev.target;
   if(t.closest("[data-story]")){ ev.preventDefault(); open(t.closest("[data-story]").dataset.story); return; }
   const o = t.closest("[data-story-open]"); if(o){ const a = A(); a.closeSheet(); a.openSheet(o.dataset.storyOpen); return; }
-  const k = t.closest("[data-story-cat]"); if(k){ const a = A(); a.S.cats = new Set([k.dataset.storyCat]); a.S.view = "discover"; a.closeSheet(); a.buildFilters(); a.render(); a.track("filter", null, { from: "story", cat: k.dataset.storyCat }); window.scrollTo(0, 0); }
+  const k = t.closest("[data-story-cat]"); if(k){ const a = A(); a.S.cats = new Set([k.dataset.storyCat]); a.setView("explore"); a.closeSheet(); a.buildFilters(); a.render(); a.track("filter", null, { from: "story", cat: k.dataset.storyCat }); window.scrollTo(0, 0); }
 });
 window.SO_story = { load, get, html, open, teaser };
 })();

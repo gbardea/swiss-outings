@@ -40,14 +40,14 @@ a{color:var(--red)}
   <a class="brand" href="/"><img src="/icons/icon-192.png" alt="">Swiss Outings</a>
   <div class="card">
     <h1>Privacy & legal notice</h1>
-    <p class="muted">Last updated: 25 October 2026</p>
+    <p class="muted">Last updated: 28 December 2026</p>
     <p class="toc"><a href="#short">In short</a><a href="#data">What we store</a><a href="#partners">Who helps us</a><a href="#rights">Your rights</a><a href="#impressum">Legal notice</a></p>
 
     <div class="tldr" id="short">
       <b>In short</b>
       <ul>
         <li>We only collect what the app needs to work for your family. No ads, no selling of data, no third-party tracking or analytics cookies.</li>
-        <li>Your picks, home address and family details are private to your household. Friends only see the plans you choose to share with them.</li>
+        <li>Your picks, stamps, photos, home address and family details are private to your household. Friends only see what you choose to share with them.</li>
         <li>Our database is hosted in Switzerland (Zurich). Some helpers we use (for example the AI that writes summaries and plans) are in the USA. Details below.</li>
         <li>You can delete your account and everything linked to it at any time: Menu → Settings → <i>Delete my account</i>.</li>
       </ul>
@@ -61,6 +61,9 @@ a{color:var(--red)}
       <tr><td><b>Account:</b> email address, password (stored only as a secure hash), first name</td><td>To sign you in, keep your account safe and send account emails (confirmation, password reset).</td></tr>
       <tr><td><b>Household:</b> household name, members, invite codes, connected friends</td><td>So you can plan together with your partner and see what friends are keen on.</td></tr>
       <tr><td><b>Your picks:</b> events you mark as Keen, Going or “Not for us”</td><td>To show your plans, share them with your household and improve which events the nightly search looks for.</td></tr>
+      <tr><td><b>Passport:</b> places and events you mark as visited, with the day and canton, places you save, and events you marked Going so we can ask if you made it</td><td>To show your season card and your list. Private to your household. A friend sees your stamps only when you have both switched it on, and from the next morning. Everyone else sees only how many families have been to a place, never who, and only from 10 families up.</td></tr>
+      <tr><td><b>Photos (optional):</b> a photo you add to a stamp</td><td>To keep it with the memory. It is brightened on your own device, and a new copy is made without the place, time or camera details hidden in the original file. Only your household can see it, unless you share that one photo with the friends you have switched on. No AI service receives your photos. You can delete a photo at any time.</td></tr>
+      <tr><td><b>Reports and blocks:</b> a photo you report, a family you block</td><td>To hide it straight away and check it.</td></tr>
       <tr><td><b>Activity in the app:</b> e.g. which events you open, listen to, share or click through to, searches you type or speak, and plans you build</td><td>To understand what's useful, fix problems and improve the app. Only the Swiss Outings team can see it.</td></tr>
       <tr><td><b>Day planner (optional):</b> your home address and its coordinates, number of adults, kids' ages, travel cards, saved day plans</td><td>To time trains, costs and stops for your family. Private to your household. A shared plan link shows the plan but never your address or family details.</td></tr>
       <tr><td><b>Calendar (optional):</b> a Google Calendar connection (free/busy only) or a private calendar link you paste</td><td>To suggest days when you're free (“When can we go?”). Stored encrypted. We only read busy/free times, never event titles or details, and don't keep them. You can disconnect at any time in Settings.</td></tr>
@@ -69,14 +72,14 @@ a{color:var(--red)}
       <tr><td><b>Email preferences:</b> whether you want the weekly “Swiss Outings Sunday” email</td><td>To send it only if you want it. Every email has a one-click unsubscribe link.</td></tr>
       <tr><td><b>Technical data:</b> IP address, browser type, error logs</td><td>Processed briefly by our hosting provider to deliver the site and keep it secure.</td></tr>
     </table>
-    <p>We keep your data for as long as you have an account. When you delete your account, your login, email, picks, activity and calendar connection are removed. Shared household data (household settings and saved day plans) is removed when the last member of the household deletes their account. Messages you sent us may be kept as long as needed to answer them.</p>
+    <p>We keep your data for as long as you have an account. When you delete your account, your login, email, picks, activity and calendar connection are removed. Shared household data (household settings, saved day plans, stamps and photos) is removed when the last member of the household deletes their account. Messages you sent us may be kept as long as needed to answer them.</p>
     <p>On your device, we store your sign-in session and a few settings (like your last view) in the browser's local storage. We don't use advertising or tracking cookies.</p>
 
     <h2 id="partners">2. Who helps us run the app</h2>
     <p>We use these service providers. They process data only on our behalf, to provide their service.</p>
     <table>
       <tr><th>Provider</th><th>What for</th><th>Where</th></tr>
-      <tr><td>Supabase</td><td>Database and sign-in</td><td>Switzerland (Zurich)</td></tr>
+      <tr><td>Supabase</td><td>Database, sign-in and photo storage</td><td>Switzerland (Zurich)</td></tr>
       <tr><td>Vercel</td><td>Hosting the website and app</td><td>Global network, USA-based company</td></tr>
       <tr><td>Anthropic (Claude)</td><td>Writes event summaries, understands searches, builds day plans. It receives the text needed for the task, e.g. your search words or the planner details (date, family ages, start area).</td><td>USA</td></tr>
       <tr><td>ElevenLabs or OpenAI</td><td>The spoken “Listen” summaries, and turning voice search recordings into text</td><td>USA</td></tr>
@@ -89,7 +92,7 @@ a{color:var(--red)}
 
     <h2 id="rights">3. Your rights</h2>
     <p>Under the Swiss Federal Act on Data Protection (FADP/nDSG) and, where it applies, the EU GDPR, you can ask what we store about you, have it corrected or deleted, receive a copy, and object to its use. Most of this you can do yourself in the app. For anything else, write to us via <b>Menu → Contact us</b> or the email in the legal notice below. If you think we're getting it wrong, you can also contact the FDPIC (<a href="https://www.edoeb.admin.ch" rel="noopener">edoeb.admin.ch</a>).</p>
-    <p>Swiss Outings is meant for adults planning outings for themselves and their families. We only store kids' ages as numbers, never their names.</p>
+    <p>Swiss Outings is meant for adults planning outings for themselves and their families. We only store kids' ages as numbers, never their names. Photos may show your children, so they start as “only us”. Please ask other parents before you share a photo that shows their children.</p>
 
     <h2>4. About the events</h2>
     <p>Event details come from the organisers' public websites and are checked automatically every night. Times, prices and availability can change, so always confirm on the official page (linked on every event) before you travel or buy tickets. We're not responsible for third-party websites or events.</p>

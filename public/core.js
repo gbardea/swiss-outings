@@ -31,11 +31,13 @@ Also include Israeli / Jewish and English-speaking expat community events.`;
 /* ---------- state ---------- */
 const S = {
   events: [], hidden: {}, marks: {}, members: {}, friendPicks: {}, config: {}, household: null, isAdmin: false, invites: {}, settings: {emails: []}, meta: null,
-  view: "discover", aud: "all", cats: new Set(), toggles: new Set(), when: "all", region: "all", q: "",
-  whoTab: "Parents", calMonth: new Date(TODAY.getFullYear(), TODAY.getMonth(), 1), calSel: null,
+  view: "home", aud: "all", cats: new Set(), toggles: new Set(), when: "all", region: "all", q: "",
+  oursTab: "list", calAll: false, shown: 40, calMonth: new Date(TODAY.getFullYear(), TODAY.getMonth(), 1), calSel: null,
   db: null, user: null, mcp: null, uid: null, me: null, loaded: false, dbFailed: false, canWrite: true
 };
-try{ const v = localStorage.getItem("so.view"); if(v) S.view = v; }catch(e){}
+const VIEWS = ["home","explore","outdoors","ours","passport"];
+try{ const v = localStorage.getItem("so.view"); if(VIEWS.includes(v)) S.view = v; else if(v==="calendar"){ S.view="ours"; S.oursTab="cal"; } }catch(e){}
+function setView(v){ S.view=VIEWS.includes(v)?v:"home"; try{ localStorage.setItem("so.view", S.view); }catch(e){} }
 
 /* ---------- helpers ---------- */
 const $ = (s, r=document) => r.querySelector(s);
@@ -203,7 +205,7 @@ function matches(e){
   if(isPast(e)) return false;
   if(S.hidden[e.id]) return false;
   if(S.toggles.has("cheap") && !(e.free || (e.priceFromCHF!=null && e.priceFromCHF!=="" && +e.priceFromCHF<=50))) return false;
-  if(S.aud!=="all" && !(e.audience||[]).includes(S.aud)) return false;
+  if(S.aud!=="all" && !(e.audience||[]).includes(S.aud) && !(S.aud!=="Family" && (e.audience||[]).includes("Family"))) return false; // things for the whole family suit everyone
   if(S.cats.size && !S.cats.has(e.category)) return false;
   const tg=S.toggles;
   if(tg.has("free") && !e.free) return false;
@@ -277,60 +279,47 @@ function icon(n){
     home:'<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
     bulb:'<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
     swap:'<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
+    search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>'};
   const fill = n==="heart"?"currentColor":"none";
   return `<svg viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 }
-function actionsHTML(e){ // compact icon toggles on cards
-  const m=myMark(e.id), id=esc(e.id), t=esc(e.title);
-  return `<div class="cacts">
-    <button class="ico skip" data-act="skip" data-id="${id}" title="Not for us" aria-label="Not for us: hide ${t}">${icon("x")}</button>
-    <button class="ico int ${m==="interested"?"on":""}" data-act="int" data-id="${id}" aria-pressed="${m==="interested"}" title="Keen" aria-label="Keen on ${t}">${icon("heart")}</button>
-    <button class="ico go ${m==="going"?"on":""}" data-act="go" data-id="${id}" aria-pressed="${m==="going"}" title="Going" aria-label="Going to ${t}">${icon("check")}</button>
-  </div>`;
-}
-function audDots(e){ return (e.audience||[]).map(a=>`<span class="adot ${audClass(a)}">${esc(a)}</span>`).join(""); }
 function placeText(e){ return (e.venue||"")+(e.city&&!(e.venue||"").includes(e.city)?(e.venue?", ":"")+e.city:""); }
-function cardHTML(e){
-  const id=++uidSeq;
+function heartBtn(e){ const on=!!myMark(e.id); return `<button type="button" class="hrt ${on?"on":""}" data-act="int" data-id="${esc(e.id)}" aria-pressed="${on}" aria-label="${on?"Saved: ":"Keen on "}${esc(e.title)}">${icon("heart")}</button>`; }
+function flagTags(e){ return isNew(e)&&!isHot(e)?`<span class="tag new">New</span>`:statusTags(e); }
+function cardHTML(e){ // calm card: picture, title, two lines, where, price and one heart
+  const id=++uidSeq, p=priceLabel(e);
   return `<article class="card" data-open="${esc(e.id)}" tabindex="0" aria-label="${esc(e.title)}">
-    <div class="art">${poster(e,{uid:id})}
-      <div class="tl"><span class="tag">${esc(e.category)}</span>${e.scale==="gem"?'<span class="tag gem">Gem</span>':""}</div>
-      <div class="tr">${statusTags(e)}</div>
-      <div class="bl">${dateBox(e)}${listenBtn(e)}</div><div class="br">${avatars(e.id)}${(()=>{const p=priceLabel(e);return `<span class="pricetag ${p.c}">${esc(p.t)}</span>`;})()}</div>
-    </div>
-    <div class="body">
-      <h3 class="title">${esc(e.title)}</h3>
+    <div class="art">${poster(e,{uid:id})}<div class="tl">${flagTags(e)}</div>${heartBtn(e)}<div class="bl">${dateBox(e)}</div><div class="br">${avatars(e.id)}</div></div>
+    <div class="body"><h3 class="title">${esc(e.title)}</h3>
       ${e.summary?`<p class="blurb">${esc(e.summary)}</p>`:""}
-      <p class="cmeta"><span class="mono">${esc(whenText(e))}</span><span>${esc(placeText(e))}</span></p>
-      <div class="cfoot"><div class="auds">${audDots(e)}</div>${actionsHTML(e)}</div>
-    </div>
+      <p class="cmeta"><span>${esc(e.city||e.venue||"")}</span><b>${esc(p.t==="FREE"?"Free":p.t)}</b></p></div>
   </article>`;
 }
 function fmtCHF(n){ n=+n; return Number.isInteger(n)?String(n):n.toFixed(0); }
 function priceLabel(e){ if(e.free) return {t:"FREE",c:"free"}; const a=e.priceFromCHF, b=e.priceToCHF; if(a!=null&&a!==""&&+a>0){ const t = (b!=null&&b!==""&&+b>+a) ? "CHF "+fmtCHF(a)+"–"+fmtCHF(b) : "CHF "+fmtCHF(a)+((b==null||b==="")?"+":""); return {t, c:e.ticketStatus==="sold out"?"sold":""}; } if(a===0) return {t:"FREE",c:"free"}; return {t:/on sale/i.test(e.priceText||"")?(e.priceText.split("·").pop().trim()):"Price TBA",c:"tba"}; }
 function shortPrice(e){ if(e.free) return "Free"; if(e.priceFromCHF!=null && e.priceFromCHF!=="") return "from CHF "+e.priceFromCHF; const p=(e.priceText||"").split(/[;(]/)[0]; return p.length>24?p.slice(0,22)+"…":p||"Price TBC"; }
 function rowHTML(e){
-  const s=evStart(e);
-  return `<div class="lrow" data-open="${esc(e.id)}" tabindex="0"><div class="thumb">${poster(e,{uid:++uidSeq})}</div><div style="min-width:0"><div class="t">${esc(e.title)}</div><div class="s">${esc(e.city||"")} · ${esc(priceLabel(e).t)}${myMark(e.id)?" · "+(myMark(e.id)==="going"?"✓ going":"♥ keen"):""}</div></div><div class="d">${DOW[s.getDay()]}<b>${s.getDate()} ${MON[s.getMonth()]}</b></div></div>`;
+  const p=priceLabel(e).t;
+  return `<article class="lrow" data-open="${esc(e.id)}" tabindex="0" aria-label="${esc(e.title)}"><div class="thumb">${poster(e,{uid:++uidSeq})}</div><div class="lt"><h3 class="t">${esc(e.title)}</h3><p class="s">${esc([whenText(e), e.city].filter(Boolean).join(" · "))}</p><p class="s"><b>${esc(p==="FREE"?"Free":p)}</b>${myMark(e.id)==="going"?' <span class="okt">✓ Going</span>':""}${e.ticketStatus==="selling fast"?' <span class="flag">Selling fast</span>':e.ticketStatus==="sold out"?' <span class="flag grey">Sold out</span>':""}</p></div>${heartBtn(e)}</article>`;
 }
 
 /* ---------- views ---------- */
 function render(){
-  document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.view===S.view));
+  document.querySelectorAll(".tabs [data-view]").forEach(b=>{ if(b.dataset.view===S.view) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
+  document.querySelectorAll(".whosw [data-aud]").forEach(b=>b.setAttribute("aria-pressed", b.dataset.aud===S.aud));
   const main=$("#main");
   if(!S.loaded){ if(S.dbFailed) main.innerHTML=`<div class="empty">Couldn't load events. Check your connection and pull to refresh.</div>`; return; }
   uidSeq=0;
-  if(S.view==="calendar") main.innerHTML = calendarView();
-  else if(S.view==="who") main.innerHTML = whoView();
-  else if(S.view==="ours") main.innerHTML = oursView();
-  else main.innerHTML = discoverView();
+  const V=window.SO_views; if(!V) return;
+  main.innerHTML = V[S.view](); main.dataset.view = S.view;
+  if(V.after) V.after(main);
   updCount();
 }
+function mailAsk(){ return S.uid && S.emailPrefs===false && !S.mailAskHidden ? `<div class="mailask"><span class="mi">📬</span><span><b>Get the best picks every Sunday?</b><small>A short email with this weekend's top finds for your family. Stop any time.</small></span><span class="mb"><button type="button" class="btn primary" data-weekly="1">Yes please</button><button type="button" class="btn" data-weekly="0">No thanks</button></span></div>` : ""; }
 function statusLine(){
   const m=S.meta||{}; const up=S.events.filter(e=>!isPast(e)); const nw=up.filter(isNew).length;
-  const ask = S.uid && S.emailPrefs===false && !S.mailAskHidden ? `<div class="mailask"><span class="mi">📬</span><span><b>Get the best picks every Sunday?</b><small>A short email with this weekend's top finds for your family. Stop any time.</small></span><span class="mb"><button type="button" class="btn primary" data-weekly="1">Yes please</button><button type="button" class="btn" data-weekly="0">No thanks</button></span></div>` : "";
-  return ask + `<div class="status-line"><button type="button" class="st-link" data-story="status"><b>${up.length}</b> upcoming · updated ${esc(m.lastRun?fmtStamp(m.lastRun):"—")} <u>How it works</u></button>${nw?`<button type="button" class="newchip" data-tg="newonly" aria-pressed="${S.toggles.has("newonly")}">✦ ${nw} new this week</button>`:""}</div>${window.SO_install?window.SO_install.bannerHTML():""}`;
+  return `<div class="status-line"><button type="button" class="st-link" data-story="status"><b>${up.length}</b> upcoming · updated ${esc(m.lastRun?fmtStamp(m.lastRun):"—")} <u>How it works</u></button>${nw?`<button type="button" class="newchip" data-tg="newonly" aria-pressed="${S.toggles.has("newonly")}">✦ ${nw} new this week</button>`:""}</div>${window.SO_install?window.SO_install.bannerHTML():""}`;
 }
 function fmtStamp(s){ const d=new Date(s); if(isNaN(d)) return s; const k=Math.round((dayOnly(d)-dayOnly(new Date()))/864e5); const day=k===0?"today":k===-1?"yesterday":DOW[d.getDay()]+" "+d.getDate()+" "+MON[d.getMonth()]; return day+" "+hhmm(d); }
 function weekendRange(){
@@ -339,24 +328,10 @@ function weekendRange(){
   const fri=addDays(sat,-1); return [d===0?TODAY:(d===6?TODAY:fri), addDays(sat,1)];
 }
 function overlaps(e,a,b){ return dayOnly(evStart(e))<=b && dayOnly(evEnd(e))>=a; }
-function discoverView(){
-  const list=filtered();
-  if(!list.length) return askBar()+statusLine()+`<div class="empty" style="margin-top:20px">Nothing matches these filters. <button class="chip" type="button" data-ask-clear>Clear all filters</button></div>`;
-  const [wa,wb]=weekendRange();
-  const wk=list.filter(e=>overlaps(e,wa,wb) && spanDays(e)<30);
-  const ongoing=list.filter(e=>isOngoing(e) && spanDays(e)>=30);
-  let h=askBar()+(window.SO_planner&&!S.askSummary?window.SO_planner.todayBanner()+window.SO_planner.ctaHTML():"")+statusLine();
-  if(wk.length){ h+=sec("This weekend", wk.length, `${DOW[wa.getDay()]} ${wa.getDate()} – ${DOW[wb.getDay()]} ${wb.getDate()} ${MON[wb.getMonth()]}`)+`<div class="rail">${wk.map(cardHTML).join("")}</div>`; }
-  const after=list.filter(e=>!wk.includes(e) && !ongoing.includes(e));
-  const byMonth={}; after.forEach(e=>{ const s=isOngoing(e)?TODAY:evStart(e); const k=s.getFullYear()+"-"+String(s.getMonth()).padStart(2,"0"); (byMonth[k]=byMonth[k]||[]).push(e); });
-  Object.keys(byMonth).sort().forEach(k=>{ const [y,m]=k.split("-").map(Number); const arr=byMonth[k]; h+=sec(MONL[m]+(y!==TODAY.getFullYear()?" "+y:""), arr.length)+`<div class="grid">${arr.map(cardHTML).join("")}</div>`; });
-  if(ongoing.length){ h+=sec("Running for months", ongoing.length, "exhibitions & long runs")+`<div class="grid">${ongoing.map(cardHTML).join("")}</div>`; }
-  return h;
-}
 function sec(t,n,sub){ return `<div class="sec-h"><h2>${esc(t)}</h2><span class="count">${n} ${n===1?"event":"events"}${sub?" · "+esc(sub):""}</span><span class="line"></span></div>`; }
 
-function calendarView(){
-  const list=filtered(); const m0=S.calMonth; const y=m0.getFullYear(), mo=m0.getMonth();
+function calendarView(only){
+  const list=only||filtered(); const m0=S.calMonth; const y=m0.getFullYear(), mo=m0.getMonth();
   const first=new Date(y,mo,1); const startOff=(first.getDay()+6)%7; const gridStart=addDays(first,-startOff);
   const days=[]; for(let i=0;i<42;i++) days.push(addDays(gridStart,i));
   const lastRowNeeded = days.slice(35).some(d=>d.getMonth()===mo); const cells = lastRowNeeded?days:days.slice(0,35);
@@ -373,30 +348,10 @@ function calendarView(){
   h+=`</div><div class="legend">${Object.entries(CATS).map(([k,v])=>`<span><i style="background:${v.c}"></i>${k}</span>`).join("")}</div>`;
   const sel = S.calSel ? (byDay[S.calSel]||[]) : null;
   if(sel){ const d=parseD(S.calSel); h+=`<div id="dayHead" style="scroll-margin-top:120px"></div>`+sec(`${DOW[d.getDay()]} ${d.getDate()} ${MONL[d.getMonth()]}`, sel.length)+(sel.length?`<div class="grid">${sel.map(cardHTML).join("")}</div>`:`<div class="empty">Nothing on this day yet.</div>`); }
-  else { const inMonth=list.filter(e=>overlaps(e,first,new Date(y,mo+1,0)) && spanDays(e)<=7); h+=sec(`All of ${MONL[mo]}`, inMonth.length, "tap a day to focus")+`<div class="col">${inMonth.map(rowHTML).join("")||'<div class="empty">No events this month with these filters.</div>'}</div>`; }
+  else { const inMonth=list.filter(e=>overlaps(e,first,new Date(y,mo+1,0)) && spanDays(e)<=7); h+=sec(`All of ${MONL[mo]}`, inMonth.length, "tap a day to focus")+`<div class="col">${inMonth.map(rowHTML).join("")||'<div class="empty">Nothing here this month.</div>'}</div>`; }
   if(longRuns.length) h+=sec("Running all month", longRuns.length)+`<div class="col">${longRuns.map(rowHTML).join("")}</div>`;
   return h;
 }
-function whoView(){
-  const list=filtered();
-  const col=(k,title,sw,note)=>{ const arr=list.filter(e=>(e.audience||[]).includes(k)).slice(0,60); return `<section class="col" data-k="${k}"><div class="col-h"><span class="sw" style="background:${sw}"></span><h3>${title}</h3><p>${list.filter(e=>(e.audience||[]).includes(k)).length}</p></div>${note?`<div class="kidnote">${note}</div>`:""}${arr.map(rowHTML).join("")||'<div class="empty">None with these filters.</div>'}</section>`; };
-  const tabs=`<div class="whotabs">${[["Parents","Parents"],["Kids","Kids"],["Family","Family"]].map(([k,l])=>`<button class="chip" data-who="${k}" aria-pressed="${S.whoTab===k}">${l}</button>`).join("")}</div>`;
-  return askBar()+statusLine()+tabs+`<div class="cols tab-${S.whoTab}">${col("Parents","Parents","#7C3AED","Date nights, concerts, food and grown-up culture.")}${col("Kids","Kids","#E8590C","Carnivals, kids festivals and hands-on fun.")}${col("Family","The whole family","#0CA678","Things everyone enjoys together.")}</div>`;
-}
-function oursView(){
-  const up=S.events.filter(e=>!isPast(e) && !S.hidden[e.id]);
-  const going=up.filter(e=>peopleFor(e.id).some(([u,st])=>st==="going")).sort((a,b)=>evStart(a)-evStart(b));
-  const both=up.filter(e=>peopleFor(e.id).length>=2 && !going.includes(e)).sort((a,b)=>evStart(a)-evStart(b));
-  const keen=up.filter(e=>peopleFor(e.id).length===1 && !going.includes(e)).sort((a,b)=>evStart(a)-evStart(b));
-  let h=(window.SO_planner?window.SO_planner.tripsSection():"");
-  h+=sec("We're going", going.length)+(going.length?`<div class="grid">${going.map(cardHTML).join("")}</div>`:`<div class="empty">Mark events ✓ Going and they'll collect here.</div>`);
-  h+=sec("You're both keen", both.length, "time to decide")+(both.length?`<div class="grid">${both.map(cardHTML).join("")}</div>`:`<div class="empty">When you both tap ♥ Keen on the same event, it shows up here.</div>`);
-  h+=sec("One of you is keen", keen.length)+(keen.length?`<div class="grid">${keen.map(cardHTML).join("")}</div>`:`<div class="empty">Nothing yet.</div>`);
-  const fr=up.filter(e=>(S.friendPicks[e.id]||[]).length).sort((a,b)=>evStart(a)-evStart(b));
-  h+=sec("Friends' plans", fr.length, "from friends who share with you")+(fr.length?`<div class="grid">${fr.map(cardHTML).join("")}</div>`:`<div class="empty">When friends share their plans with you, their picks show up here. Connect friends under Settings.</div>`);
-  return h;
-}
-
 /* ---------- detail sheet ---------- */
 function whoLine(id){
   const ps=peopleFor(id), fr=S.friendPicks[id]||[];
@@ -415,6 +370,7 @@ function refreshSheet(id){ // after a pick: update in place (keeps scroll positi
   const e=S.events.find(x=>x.id===id); if(!e) return;
   const bar=sh.querySelector(".sbar"); if(bar) bar.innerHTML=barHTML(e);
   const w=sh.querySelector(".whoslot"); if(w) w.innerHTML=whoLine(id);
+  const b=sh.querySelector(".beenbox"); if(b && window.SO_passport) b.outerHTML=window.SO_passport.eventBlock(e);
 }
 function openSheet(id){
   const e=S.events.find(x=>x.id===id); if(!e) return;
@@ -455,6 +411,7 @@ function openSheet(id){
         <button class="btn planaround" type="button" data-act="planaround" data-id="${eid}">${icon("route")} Build a day around this</button>
         <div id="whenPanel"></div>
       </section>
+      ${window.SO_passport?window.SO_passport.eventBlock(e):""}
       <div id="tixPanel">${S.tixOpen===e.id?tixHTML(e):""}</div>
       ${e.description?`<div class="about ${long?"clamp":""}"><p>${esc(e.description)}</p>${long?`<button type="button" class="more" data-act="readmore">Read more</button>`:""}</div>`:""}
       <ul class="facts2">${facts.map(f=>`<li>${f[0]}<span>${f[1]}</span>${f[2]}</li>`).join("")}</ul>
@@ -576,6 +533,7 @@ async function setMark(id, state){
   const cur=myMark(id); const next = cur===state ? null : state; window.SO_native.haptic(next==="going"?"success":"light");
   track(next==="going"?"going":next==="interested"?"keen":cur==="going"?"ungoing":"unkeen", id);
   const m=Object.assign({}, S.marks[id]||{}); if(next) m[S.uid]=next; else delete m[S.uid]; S.marks[id]=m; render(); refreshSheet(id);
+  if(window.SO_passport) window.SO_passport.noteGoing(S.events.find(x=>x.id===id), next==="going");
   const q = next ? sb.from("picks").upsert({event_id:id, user_id:S.uid, household_id:S.household.id, state:next, updated_at:new Date().toISOString()})
                  : sb.from("picks").delete().eq("event_id",id).eq("user_id",S.uid);
   const { error } = await q; if(error) toast("Couldn't save that pick: "+error.message);
@@ -612,7 +570,7 @@ async function openSettings(){
       <p class="note">Daily scan: every morning. ${S.config.scan&&S.config.scan.lastRun?"Last run "+esc(fmtStamp(S.config.scan.lastRun))+". "+esc(S.config.scan.lastNote||""):""}</p>
       <div><label>Hidden events (${Object.keys(S.hidden).length})</label><p class="desc" style="margin:6px 0 8px">Events your household marked “Not for us”. The daily scan learns from this list.</p>${Object.values(S.hidden).sort((a,b)=>(b.at||"").localeCompare(a.at||"")).map(x=>`<div class="hidrow"><span>${esc(x.title||x.eventId)}</span><button type="button" class="chip" data-restore="${esc(x.eventId)}">Restore</button></div>`).join("")||'<p class="desc" style="margin:0">Nothing hidden yet.</p>'}</div>
       <div class="btnrow"><button class="btn" type="button" id="signOut">Sign out</button><button class="btn" type="button" id="leaveHh" style="color:var(--bad)">Delete my account</button></div>
-      <p class="note">Privacy: we store your email, name, household and picks to run the app. Nothing is shared outside your household unless you switch on sharing for a friend. “Delete my account” permanently removes your login, email, picks and activity. <a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></p>
+      <p class="note">Privacy: we store your email, name, household and picks to run the app. Your stamps and photos start as “only us”. Nothing is shared outside your household unless you switch it on for a friend. “Delete my account” permanently removes your login, email, picks, stamps, photos and activity. <a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></p>
     </div></div></div></div>`;
   document.body.style.overflow="hidden";
   calStatus().then(c=>{ const el=$("#calSetBody"); if(!el) return; el.innerHTML = c
@@ -799,11 +757,6 @@ function openCalendarConnect(msg){
 }
 
 /* ---------- ask by voice or in your own words ---------- */
-function askBar(){
-  const fbtn=`<button type="button" class="fbtn2" id="openFilters" aria-label="Filters">${icon("sliders")}<span>Filters</span><span class="fcount" id="fcount" ${activeCount()&&!S.askSummary?"":"hidden"}>${activeCount()}</span></button>`;
-  if(S.askSummary) return `<div class="askbar on"><button type="button" class="askbtn" data-ask-open>${icon("mic")}<span><small>Showing</small>${esc(S.askSummary)}</span></button><button type="button" class="askx" data-ask-clear aria-label="Clear this search">${icon("x")}</button>${fbtn}</div>`;
-  return `<div class="askbar"><button type="button" class="askbtn" data-ask-open>${icon("mic")}<span><small>Ask or search</small>“Kids stuff this weekend…”</span></button>${fbtn}</div>`;
-}
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const AK={rec:null, media:null, chunks:[], timer:null, state:"idle"};
 function askStop(){ try{ AK.rec&&AK.rec.abort(); }catch(x){} try{ if(AK.media&&AK.media.state!=="inactive") AK.media.stop(); }catch(x){} clearTimeout(AK.timer); AK.rec=null; }
@@ -873,7 +826,7 @@ function applyAsk(f, said){
   let n=filtered().length;
   if(!n && S.kw.length){ S.kw=[]; n=filtered().length; }   // keywords too narrow: keep the other filters
   track("search", null, {voice:true, q:String(said).slice(0,140), results:n, filters:f});
-  closeSheet(); if(S.view==="ours") S.view="discover"; render(); window.scrollTo({top:0});
+  closeSheet(); setView("explore"); render(); window.scrollTo({top:0});
   toast(n?`${n} ${n===1?"event":"events"} · ${S.askSummary}`:"Nothing matches that yet. Try something broader.");
 }
 // Built-in fallback when the AI search isn't available.
@@ -926,6 +879,14 @@ function buildFilters(){
   $("#catChips").innerHTML = Object.entries(CATS).map(([k,v])=>`<button class="chip" data-cat="${k}" aria-pressed="${S.cats.has(k)}"><span class="dot" style="background:${v.c}"></span>${k}</button>`).join("");
 }
 
+/* quick chips above the Explore list */
+function chipOn(k){ return k==="week"?S.when==="7":k==="kids"?S.aud==="Kids":S.toggles.has(k); }
+function toggleChip(k, only){
+  const on=only||!chipOn(k);
+  if(k==="week") S.when=on?"7":"all"; else if(k==="kids") S.aud=on?"Kids":"all"; else if(on){ S.toggles.add(k); if(k==="gem") S.toggles.delete("big"); } else S.toggles.delete(k);
+  S.shown=40; const w=$("#when"); if(w) w.value=S.when; buildFilters();
+}
+
 /* ---------- events ---------- */
 document.addEventListener("click", ev=>{
   const t=ev.target;
@@ -937,7 +898,11 @@ document.addEventListener("click", ev=>{
   if(t.closest("[data-invite-open]")){ ev.preventDefault(); openInvite(); return; }
   const co=t.closest("[data-contact]"); if(co){ ev.preventDefault(); openContact(co.dataset.contact||"contact"); return; }
   if(t.closest("[data-tips-open]")){ ev.preventDefault(); openTips(); return; }
-  const v=t.closest(".seg button"); if(v){ S.view=v.dataset.view; try{localStorage.setItem("so.view",S.view);}catch(e){} render(); window.scrollTo({top:0}); return; }
+  const v=t.closest("[data-view]"); if(v && v.tagName==="BUTTON"){ setView(v.dataset.view); if(v.dataset.chip) toggleChip(v.dataset.chip, true); render(); window.scrollTo({top:0}); return; }
+  const qc=t.closest("[data-chip]"); if(qc){ toggleChip(qc.dataset.chip); render(); return; }
+  const ot=t.closest("[data-ours]"); if(ot){ S.oursTab=ot.dataset.ours; render(); return; }
+  if(t.closest("[data-calall]")){ S.calAll=!S.calAll; render(); return; }
+  if(t.closest("[data-more]")){ S.shown=(S.shown||40)+60; render(); return; }
   const a=t.closest("[data-aud]"); if(a){ S.aud=a.dataset.aud; buildFilters(); render(); return; }
   const g=t.closest("[data-tg]"); if(g){ const k=g.dataset.tg; if(S.toggles.has(k)) S.toggles.delete(k); else { S.toggles.add(k); if(k==="gem") S.toggles.delete("big"); if(k==="big") S.toggles.delete("gem"); } buildFilters(); render(); return; }
   const c=t.closest("[data-cat]"); if(c){ const k=c.dataset.cat; S.cats.has(k)?S.cats.delete(k):S.cats.add(k); buildFilters(); render(); return; }
@@ -949,10 +914,9 @@ document.addEventListener("click", ev=>{
   if(t.closest("#openSettings")||t.closest("[data-open-settings]")){ openSettings(); return; }
   if(t.closest("#openMenu")){ openMenu(); return; }
   if(t.closest("#openFilters")){ openFilters(true); return; }
-  if(t.id==="closeFilters"||t.id==="fscrim"){ openFilters(false); window.scrollTo({top:0}); return; }
+  if(t.id==="closeFilters"||t.id==="fscrim"){ openFilters(false); if(S.view!=="explore" && activeCount()){ setView("explore"); render(); } window.scrollTo({top:0}); return; }
   if(t.id==="clearFilters"||t.closest("[data-ask-clear]")){ resetFilters(); render(); return; }
   if(t.closest("[data-ask-open]")){ openAsk(); return; }
-  const wt=t.closest("[data-who]"); if(wt){ S.whoTab=wt.dataset.who; render(); return; }
   const cp=t.closest("[data-copy]"); if(cp){ copyText(cp.dataset.copy); return; }
   if(t.id==="newInvite"){ (async()=>{ const {error}=await sb.rpc("create_invite"); if(error) toast(error.message); else openSettings(); })(); return; }
   if(t.id==="connectFriend"){ (async()=>{ const {data,error}=await sb.rpc("connect_friend",{p_code:$("#friendCode").value}); if(error) toast(error.message); else if(!data) toast("We couldn't find that friend code. Check it and try again."); else { toast("Connected"); openSettings(); } })(); return; }
@@ -961,7 +925,7 @@ document.addEventListener("click", ev=>{
   if(t.id==="weeklyOn"){ setWeekly(t.checked, "settings"); return; }
   if(t.id==="saveBrief"){ (async()=>{ const brief=$("#brief").value.trim(); const {error}=await sb.from("app_config").upsert({key:"brief", value:brief, updated_at:new Date().toISOString()}); if(!error) S.config.brief=brief; toast(error?"To change the brief, open the admin dashboard and enter your 6-digit code first, then save again.":"Saved. The next scan uses the new brief."); })(); return; }
   if(t.id==="signOut"){ (async()=>{ await sb.auth.signOut(); location.reload(); })(); return; }
-  if(t.id==="leaveHh"){ if(t.dataset.sure!=="1"){ t.dataset.sure="1"; t.textContent="Tap again to delete"; return; } (async()=>{ const {error}=await sb.rpc("delete_my_account"); if(error){ toast("Couldn't delete: "+error.message); return; } try{ localStorage.clear(); }catch(x){} await sb.auth.signOut(); location.reload(); })(); return; }
+  if(t.id==="leaveHh"){ if(t.dataset.sure!=="1"){ t.dataset.sure="1"; t.textContent="Tap again to delete"; return; } (async()=>{ if(window.SO_passport) await window.SO_passport.wipePhotos(); const {error}=await sb.rpc("delete_my_account"); if(error){ toast("Couldn't delete: "+error.message); return; } try{ localStorage.clear(); }catch(x){} await sb.auth.signOut(); location.reload(); })(); return; }
   // close only on the backdrop itself or an explicit close button (not on every button inside a sheet)
   if((t.dataset && t.dataset.close) || t.closest("button[data-close]")){ closeSheet(); return; }
 });
@@ -977,5 +941,5 @@ $("#region").addEventListener("change", e=>{ S.region=e.target.value; render(); 
 
 /* ---------- boot ---------- */
 buildFilters(); render();
-window.__app={loadEmailPrefs,setWeekly,S,render,buildFilters,parseD,isPast,poster,esc,fmtStamp,toast,isNew,openSettings,openSheet,track,flushLog,maybeShowTips,openTips,openInvite,openContact,sheetShell,icon,closeSheet,authHeader,ymd,addDays,TODAY,whenText,copyPlain};
+window.__app={VIEWS,setView,chipOn,cardHTML,rowHTML,filtered,matches,sec,calendarView,statusLine,mailAsk,activeCount,peopleFor,evStart,evEnd,dayOnly,spanDays,isOngoing,isHot,priceLabel,overlaps,hash,rng,safeHref,DOW,MON,MONL,CATS,loadEmailPrefs,setWeekly,S,render,buildFilters,parseD,isPast,poster,esc,fmtStamp,toast,isNew,openSettings,openSheet,track,flushLog,maybeShowTips,openTips,openInvite,openContact,sheetShell,icon,closeSheet,authHeader,ymd,addDays,TODAY,whenText,copyPlain};
 })();
