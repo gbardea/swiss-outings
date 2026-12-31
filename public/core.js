@@ -31,11 +31,11 @@ Also include Israeli / Jewish and English-speaking expat community events.`;
 /* ---------- state ---------- */
 const S = {
   events: [], hidden: {}, marks: {}, members: {}, friendPicks: {}, config: {}, household: null, isAdmin: false, invites: {}, settings: {emails: []}, meta: null,
-  view: "discover", aud: "all", cats: new Set(), toggles: new Set(), when: "all", region: "all", q: "",
+  view: "home", xc:"", gn:"", th:0, lv:"", ct:"", lim:{}, oursMode:"list", hidePrefs:{}, outdoor:{trek:[],winter:[],camp:[]}, aud: "all", cats: new Set(), toggles: new Set(), when: "all", region: "all", q: "",
   whoTab: "Parents", calMonth: new Date(TODAY.getFullYear(), TODAY.getMonth(), 1), calSel: null,
   db: null, user: null, mcp: null, uid: null, me: null, loaded: false, dbFailed: false, canWrite: true
 };
-try{ const v = localStorage.getItem("so.view"); if(v) S.view = v; }catch(e){}
+try{ const v = localStorage.getItem("so.view"); if(["home","explore","outdoors","ours"].includes(v)) S.view = v; const a=localStorage.getItem("so.aud"); if(["all","Parents","Kids"].includes(a)) S.aud=a; }catch(e){}
 
 /* ---------- helpers ---------- */
 const $ = (s, r=document) => r.querySelector(s);
@@ -201,9 +201,9 @@ function poster(e, opts={}){
 /* ---------- filters ---------- */
 function matches(e){
   if(isPast(e)) return false;
-  if(S.hidden[e.id]) return false;
+  if(isHiddenAny(e) && !(S.q && S.view==="explore")) return false;
   if(S.toggles.has("cheap") && !(e.free || (e.priceFromCHF!=null && e.priceFromCHF!=="" && +e.priceFromCHF<=50))) return false;
-  if(S.aud!=="all" && !(e.audience||[]).includes(S.aud)) return false;
+  if(S.aud!=="all" && !(e.audience||[]).includes(S.aud) && !(S.aud==="Kids" && (e.audience||[]).includes("Family"))) return false;
   if(S.cats.size && !S.cats.has(e.category)) return false;
   const tg=S.toggles;
   if(tg.has("free") && !e.free) return false;
@@ -223,7 +223,7 @@ function matches(e){
     if(S.when==="later"){ if(s < addDays(TODAY,90)) return false; }
     else { const lim=addDays(TODAY,+S.when); if(s>lim) return false; if(en<TODAY) return false; }
   }
-  if(S.q){ const hay=(e.title+" "+e.venue+" "+e.city+" "+(e.tags||[]).join(" ")+" "+e.summary+" "+e.category).toLowerCase(); if(!S.q.split(/\s+/).every(w=>hay.includes(w))) return false; }
+
   if(S.from||S.to){ const a=S.from?parseD(S.from):null, b=S.to?parseD(S.to):null; if(b && dayOnly(evStart(e))>b) return false; if(a && dayOnly(evEnd(e))<a) return false; }
   if(S.maxPrice!=null && !(e.free || (e.priceFromCHF!=null && e.priceFromCHF!=="" && +e.priceFromCHF<=S.maxPrice))) return false;
   if(S.kw && S.kw.length){ const hay=(e.title+" "+(e.tags||[]).join(" ")+" "+e.summary+" "+(e.description||"")+" "+e.venue+" "+e.city).toLowerCase(); if(!S.kw.some(k=>hay.includes(k))) return false; }
@@ -315,17 +315,208 @@ function rowHTML(e){
   return `<div class="lrow" data-open="${esc(e.id)}" tabindex="0"><div class="thumb">${poster(e,{uid:++uidSeq})}</div><div style="min-width:0"><div class="t">${esc(e.title)}</div><div class="s">${esc(e.city||"")} · ${esc(priceLabel(e).t)}${myMark(e.id)?" · "+(myMark(e.id)==="going"?"✓ going":"♥ keen"):""}</div></div><div class="d">${DOW[s.getDay()]}<b>${s.getDate()} ${MON[s.getMonth()]}</b></div></div>`;
 }
 
+
+/* ---------- v2: calm home, explore, outdoors ---------- */
+const MUS_G=["Rock & pop","Jazz & blues","Classical","Folk & world","Gospel & choir","Opera","Electronic","Kids concerts"];
+const STG_G=["Opera","Ballet & dance","Musicals","Theatre","Comedy","Circus & shows","Exhibitions & museums","Talks & readings"];
+const norm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ue/g,"u").replace(/oe/g,"o").replace(/ae/g,"a");
+const SYN={concert:["konzert"],konzert:["concert"],opera:["oper"],oper:["opera"],sled:["schlitt","rodel","sledg"],sledge:["schlitt","rodel","sled"],sledging:["schlitt","rodel","sled"],kids:["kinder","family","children"],hike:["wander","trail","walk"],museum:["museen","exhibition"],ballet:["ballett","dance"],jazz:["swing","blues"],skating:["eisbahn","ice rink","skate"],schlitteln:["sled","sledg","toboggan","rodel"],schlitten:["sled","sledg","toboggan","rodel"],rodeln:["sled","sledg","toboggan"],toboggan:["sled","schlitt","rodel"],wandern:["hike","trail","walk","wander"],wanderung:["hike","trail","walk"],eislaufen:["ice rink","skat","eisbahn"],schneeschuh:["snowshoe"],snowshoe:["schneeschuh"],zelten:["camp","tent","bivouac"],camping:["camp","bivouac","straw","tent"],museum:["museen","exhibition","ausstellung"],theater:["theatre"],theatre:["theater"],kino:["film","cinema"],film:["kino","cinema"]};
+function qhit(hay,q){ const h=norm(hay); return norm(q).split(/\s+/).filter(Boolean).every(t=>h.includes(t)||(SYN[t]||[]).some(s=>h.includes(norm(s)))); }
+function prefHidden(e){ const P=S.hidePrefs||{}; return !!((e.genre&&P["genre|"+e.genre])||P["category|"+e.category]||(e.venue&&P["venue|"+e.venue])); }
+function isHiddenAny(e){ return !!(S.hidden[e.id]||prefHidden(e)); }
+async function loadHidePrefs(){ try{ const {data}=await sb.from("hidden_prefs").select("kind,value"); const m={}; (data||[]).forEach(r=>m[r.kind+"|"+r.value]=1); S.hidePrefs=m; }catch(x){ S.hidePrefs=S.hidePrefs||{}; } }
+async function addPref(kind,value){ S.hidePrefs=S.hidePrefs||{}; S.hidePrefs[kind+"|"+value]=1; render(); track("hide_"+kind, null, {value}); const {error}=await sb.from("hidden_prefs").upsert({kind,value}); if(error) toast("Couldn't save that: "+error.message); }
+async function removePref(kind,value){ if(S.hidePrefs) delete S.hidePrefs[kind+"|"+value]; render(); await sb.from("hidden_prefs").delete().eq("kind",kind).eq("value",value); }
+async function loadOutdoor(){ try{ const {data}=await sb.from("outdoor_items").select("id,kind,sort,data").order("sort"); const o={trek:[],winter:[],camp:[]}; (data||[]).forEach(r=>{ (o[r.kind]||[]).push(r.data); }); S.outdoor=o; }catch(x){ S.outdoor=S.outdoor||{trek:[],winter:[],camp:[]}; } }
+
+/* the ask card after "Not for us" */
+function closeLess(){ const el=document.getElementById("lessCard"); if(el) el.remove(); }
+function askLess(e){
+  closeLess();
+  const g=e.genre&&!/^Other /.test(e.genre)?e.genre:"";
+  const v=e.venue&&e.venue.length<=40?e.venue.split(" – ")[0]:"";
+  const opts=[g?`<button type="button" class="pri" data-less="genre" data-val="${esc(e.genre)}">No more ${esc(g)}</button>`:`<button type="button" class="pri" data-less="category" data-val="${esc(e.category)}">No more ${esc(e.category)}</button>`,
+    v?`<button type="button" data-less="venue" data-val="${esc(e.venue)}">Nothing at ${esc(v)}</button>`:"",
+    `<button type="button" data-less="one">Just this one</button>`].join("");
+  document.body.insertAdjacentHTML("beforeend",`<div class="lesscard" id="lessCard" role="dialog" aria-label="See less like this"><button type="button" class="undo" data-less-undo="${esc(e.id)}">Undo</button><p><b>Hidden.</b> See less like this?</p><div class="lrow2">${opts}</div></div>`);
+  clearTimeout(askLess.t); askLess.t=setTimeout(closeLess, 12000);
+}
+function lessToast(msg, kind, val){
+  closeLess();
+  document.body.insertAdjacentHTML("beforeend",`<div class="lesscard" id="lessCard" role="status"><button type="button" class="undo" data-pref-undo="${esc(kind)}" data-val="${esc(val)}">Undo</button><p>${msg}</p></div>`);
+  clearTimeout(askLess.t); askLess.t=setTimeout(closeLess, 5000);
+}
+function openHiddenList(){
+  const P=Object.keys(S.hidePrefs||{}).map(k=>{ const i=k.indexOf("|"); return [k.slice(0,i),k.slice(i+1)]; });
+  const lab={genre:"Genre",category:"Category",venue:"Venue"};
+  const evs=Object.values(S.hidden).sort((a,b)=>(b.at||"").localeCompare(a.at||""));
+  sheetShell("Hidden", `<p class="desc" style="margin:0">Hidden for your whole household. Search still finds them.</p>
+    ${P.length?`<div class="hlist">${P.map(([k,v])=>`<div class="hidrow"><span><b>${esc(v)}</b> <small class="muted">${lab[k]||k}</small></span><button type="button" class="chip" data-pref-show="${esc(k)}" data-val="${esc(v)}">Show again</button></div>`).join("")}</div>`:""}
+    ${evs.length?`<h3 class="hl-h">Single events</h3><div class="hlist">${evs.map(x=>`<div class="hidrow"><span>${esc(x.title||x.eventId)}</span><button type="button" class="chip" data-restore="${esc(x.eventId)}">Show again</button></div>`).join("")}</div>`:""}
+    ${!P.length&&!evs.length?'<p class="desc">Nothing hidden.</p>':""}`);
+}
+
+/* simple card + row */
+function heartBtn(e){ const m=myMark(e.id); return `<button type="button" class="cbtn ${m?"on":""}" data-act="int" data-id="${esc(e.id)}" aria-pressed="${!!m}" aria-label="Keen on ${esc(e.title)}">${m?icon("heart"):icon("heart").replace('fill="currentColor"','fill="none"')}</button>`; }
+function nopeBtn(e, cls){ return `<button type="button" class="cbtn nope ${cls||""}" data-act="skip" data-id="${esc(e.id)}" aria-label="Not for us: ${esc(e.title)}">${NOPE}</button>`; }
+const NOPE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.7a2 2 0 0 0-2 1.7l-1.4 9A2 2 0 0 0 4.3 15z"/><path d="M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"/></svg>';
+function card2(e){
+  const p=priceLabel(e);
+  return `<article class="card c2" data-open="${esc(e.id)}" tabindex="0" aria-label="${esc(e.title)}">
+    <div class="art">${poster(e,{uid:++uidSeq})}<div class="bl">${dateBox(e)}</div><div class="tr c2b">${nopeBtn(e)}${heartBtn(e)}</div>${avatars(e.id)?`<div class="br">${avatars(e.id)}</div>`:""}</div>
+    <div class="body"><h3 class="title">${esc(e.title)}</h3>${e.summary?`<p class="blurb">${esc(e.summary)}</p>`:""}
+      <p class="cmeta"><span>${esc(e.city||e.venue||"")}</span><span class="pr">${esc(p.t==="FREE"?"Free":p.t)}</span></p></div>
+  </article>`;
+}
+function row2(e){
+  const s=evStart(e), p=priceLabel(e), hid=isHiddenAny(e), m=myMark(e.id);
+  return `<div class="lrow r2" data-open="${esc(e.id)}" tabindex="0"><div class="thumb">${poster(e,{uid:++uidSeq})}</div>
+    <div style="min-width:0"><div class="t">${esc(e.title)}</div><div class="s">${isOngoing(e)?"On now till "+evEnd(e).getDate()+" "+MON[evEnd(e).getMonth()]:DOW[s.getDay()]+" "+s.getDate()+" "+MON[s.getMonth()]} · ${esc(e.city||"")} · ${esc(p.t==="FREE"?"Free":p.t)}${m?" · "+(m==="going"?"✓ going":"♥ keen"):""}</div>
+    ${isHot(e)?'<span class="flag">Book soon</span>':""}${hid?'<span class="flag muted">Hidden</span>':""}</div>
+    ${hid?`<button type="button" class="cbtn" data-unhide-any="${esc(e.id)}" aria-label="Show again">${icon("swap")}</button>`:nopeBtn(e,"sm")}</div>`;
+}
+
+/* ranking for "for you" */
+function score(e){
+  let s=0; const ps=peopleFor(e.id); s+=ps.length*6; if((S.friendPicks[e.id]||[]).length) s+=2;
+  if(isNew(e)) s+=2; if(e.scale==="gem") s+=2; if(e.scale==="big") s+=1;
+  if(S.aud!=="all" && (e.audience||[]).includes(S.aud)) s+=2;
+  if(e.region==="Zurich City"||e.region==="Gold Coast") s+=2; else if(e.region==="Canton Zurich") s+=1;
+  if(e.language==="English"||e.language==="No language needed") s+=1;
+  if(spanDays(e)>14) s-=3;
+  return s;
+}
+function nextWindow(){ const [a,b]=weekendRange(); return b<addDays(TODAY,2)?[TODAY,addDays(TODAY,7)]:[TODAY,b]; }
+function sec2(t, link, sub){ return `<div class="sec2"><h2>${esc(t)}</h2>${sub?`<span class="sub">${esc(sub)}</span>`:""}${link?`<button type="button" class="seeall" data-goto="${link}">See all</button>`:""}</div>`; }
+
+function homeView(){
+  const list=filtered();
+  const [wa,wb]=weekendRange();
+  const wk=list.filter(e=>overlaps(e,TODAY,wb)&&spanDays(e)<30).sort((a,b)=>score(b)-score(a)||evStart(a)-evStart(b)).slice(0,6);
+  const book=list.filter(e=>isHot(e)&&dayOnly(evStart(e))<=addDays(TODAY,75)&&!wk.includes(e)).sort((a,b)=>score(b)-score(a)).slice(0,3);
+  const later=list.filter(e=>!wk.includes(e)&&!book.includes(e)&&dayOnly(evStart(e))>wb&&dayOnly(evStart(e))<=addDays(TODAY,21)&&spanDays(e)<30).sort((a,b)=>score(b)-score(a)).slice(0,4);
+  const mo=TODAY.getMonth()+1, winter=[12,1,2,3].includes(mo);
+  const O=S.outdoor||{trek:[],winter:[],camp:[]};
+  const pool=winter?O.winter.filter(x=>(x.thrill||1)<=3):O.trek.filter(t=>t.level!=="winter"&&t.level!=="challenging");
+  const pickO=pool.length?pool[(TODAY.getDate()+TODAY.getMonth())%pool.length]:null;
+  const who=S.aud==="Parents"?"for you two":S.aud==="Kids"?"for the kids":"for you";
+  let h="";
+  h+=`<p class="hello">${esc(DOW[TODAY.getDay()])} ${TODAY.getDate()} ${MONL[TODAY.getMonth()]} · ${list.length} upcoming</p>`;
+  h+=sec2("This weekend "+who, "explore", `${DOW[wa.getDay()]} ${wa.getDate()} – ${DOW[wb.getDay()]} ${wb.getDate()} ${MON[wb.getMonth()]}`);
+  h+=wk.length?`<div class="rail">${wk.map(card2).join("")}</div>`:`<div class="empty">Nothing this weekend with your settings.</div>`;
+  if(book.length) h+=sec2("Worth booking now", null)+`<div class="col">${book.map(row2).join("")}</div>`;
+  if(pickO){ const isW=!!pickO.thrill; h+=sec2("Get outside", "outdoors")+`<button type="button" class="outcard" ${isW?`data-win="${esc(pickO.id)}"`:`data-trek="${esc(pickO.id)}"`}><span class="pills"><span class="pill">${esc(isW?pickO.kind:LVL[pickO.level][0])}</span><span class="pill">${esc(pickO.from_zurich_min||"")} min from Zurich</span></span><b>${esc(pickO.name)}</b><span>${esc(pickO.highlight||"")}</span></button>`; }
+  if(later.length) h+=sec2("Coming up", "explore")+`<div class="col">${later.map(row2).join("")}</div>`;
+  h+=`<div class="homefoot">${window.SO_planner?window.SO_planner.ctaHTML():""}${statusLine()}</div>`;
+  return h;
+}
+
+function exploreView(){
+  const xc=S.xc||"", gn=S.gn||"", q=S.q||"";
+  let l=filtered();
+  if(xc==="music") l=l.filter(e=>e.category==="Music"&&(!gn||e.genre===gn));
+  if(xc==="stage") l=l.filter(e=>STG_G.includes(e.genre)&&(!gn||e.genre===gn));
+  if(xc==="week") l=l.filter(e=>overlaps(e,TODAY,addDays(TODAY,7)));
+  if(xc==="free") l=l.filter(e=>e.free);
+  if(xc==="kids") l=l.filter(e=>(e.audience||[]).includes("Kids"));
+  const subs=xc==="music"?MUS_G:xc==="stage"?STG_G:null;
+  const base=S.events.filter(e=>!isPast(e)&&!isHiddenAny(e));
+  const cnt=g=>base.filter(e=>e.genre===g&&(xc!=="music"||e.category==="Music")).length;
+  const chips=[["music","Music"],["stage","Stage"],["week","Next 7 days"],["free","Free"],["kids","With kids"]];
+  const n=activeCount()-(S.q?1:0)-(S.aud!=="all"?1:0);
+  let h=`<div class="xsearch"><div class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q2" type="search" placeholder="Search events, sledging, treks…" value="${esc(q)}" aria-label="Search everything" enterkeyhint="search"></div><button type="button" class="iconbtn" data-ask-open aria-label="Ask by voice">${icon("mic")}</button><button type="button" class="iconbtn" id="openFilters" aria-label="More filters">${icon("sliders")}${n?`<span class="fcount">${n}</span>`:""}</button></div>
+  <div class="chips xchips">${chips.map(c=>`<button type="button" class="chip" data-xc="${c[0]}" aria-pressed="${xc===c[0]}">${c[1]}</button>`).join("")}</div>
+  ${subs?`<div class="subchips">${[["","All"]].concat(subs.filter(cnt).map(g=>[g,g])).map(([g,lab])=>`<button type="button" data-gn="${esc(g)}" aria-pressed="${gn===g}">${esc(lab)}${g?`<small>${cnt(g)}</small>`:""}</button>`).join("")}</div>`:""}
+  ${S.askSummary?`<div class="askon">Showing: ${esc(S.askSummary)} <button type="button" class="chip" data-ask-clear>Clear</button></div>`:""}`;
+  const lim=S.lim||{};
+  const grp=(key,title,arr,draw,step)=>{ if(!arr.length) return ""; const k=lim[key]||step; return `<div class="grp"><h3>${title}</h3><span>${arr.length}</span></div><div class="col">${arr.slice(0,k).map(draw).join("")}</div>${arr.length>k?`<button type="button" class="more" data-more="${key}">Show ${Math.min(step*3,arr.length-k)} more</button>`:""}`; };
+  if(q){
+    const O=S.outdoor||{trek:[],winter:[],camp:[]};
+    const E=l.filter(e=>qhit([e.title,e.summary,e.venue,e.city,e.category,e.genre,(e.tags||[]).join(" ")].join(" "),q)).sort((a,b)=>(qhit(b.title+" "+(b.genre||""),q)?1:0)-(qhit(a.title+" "+(a.genre||""),q)?1:0)||evStart(a)-evStart(b));
+    const W=O.winter.filter(x=>qhit([x.name,x.kind,x.place,x.highlight,x.category].join(" "),q));
+    const T=O.trek.filter(t=>qhit([t.name,t.highlight,LVL[t.level]?LVL[t.level][0]:"",t.region,t.season].join(" "),q));
+    const P=O.camp.filter(c=>qhit([c.name,c.type,c.highlight].join(" "),q));
+    const tot=E.length+W.length+T.length+P.length;
+    h+=tot?grp("e","Events",E,row2,8)+grp("w","Winter fun",W,winRow,4)+grp("t","Treks",T,trekRow,4)+grp("p","Sleep outside",P,campRow,4):`<div class="empty">Nothing for “${esc(q)}”. Try a town, a venue or an artist.</div>`;
+  } else {
+    h+=`<p class="count2">${l.length} events</p>`+(l.length?`<div class="col">${l.slice(0,lim.list||40).map(row2).join("")}</div>${l.length>(lim.list||40)?`<button type="button" class="more" data-more="list">Show more</button>`:""}`:`<div class="empty">Nothing here. <button class="chip" type="button" data-ask-clear>Clear filters</button></div>`);
+  }
+  return h;
+}
+
+/* outdoors */
+const LVL={winter:["Winter walks","snowshoe & sled","#0B3D66"],easy:["Easy family","T1 · under 3 h","#0E8F6E"],moderate:["Half day","T2 · 3–5 h","#1D6FB8"],challenging:["Full day","T3+ · big days","#B4231A"],multiday:["Hut to hut","2+ days","#5B3FD0"]};
+const THR=["","Chilled","Fun","Thrilling","Adrenaline"], THC=["","#3B7EA1","#1D6FB8","#C2410C","#B4231A"];
+const KDS={great:"Great for kids",ok:"OK for older kids",adults:"Adults only"};
+const BKS={required:"Book ahead",recommended:"Booking recommended","walk-in":"Just turn up"};
+const LEGS={"book-required":"Book ahead",allowed:"Allowed",tolerated:"Tolerated – check the map",free:"Free, no booking",official:"Official shelter, open to all"};
+const MTN=`<svg class="mtn" viewBox="0 0 248 128" preserveAspectRatio="none" aria-hidden="true"><path d="M0 128 L60 52 L92 84 L140 24 L196 92 L222 66 L248 96 L248 128Z" fill="rgba(255,255,255,.16)"/><path d="M128 40 L140 24 L152 40 L146 36 L140 42 L134 36Z" fill="rgba(255,255,255,.85)"/><path d="M0 128 L40 96 L90 118 L150 90 L210 116 L248 104 L248 128Z" fill="rgba(0,0,0,.25)"/></svg>`;
+const durT=t=>!t.h?"":t.level==="multiday"?t.h+" days":t.h<1?Math.round(t.h*60)+" min":t.h+" h";
+const kmT=t=>t.km?Math.round(t.km*10)/10+" km":"";
+function oCard(attr,id,col,pill,title,blurb,meta){ return `<button type="button" class="ocard" data-${attr}="${esc(id)}"><span class="oart" style="background:linear-gradient(160deg,${col},#0E1A26)">${MTN}<span class="pill">${esc(pill)}</span></span><span class="obody"><b>${esc(title)}</b><span class="blurb">${esc(blurb||"")}</span><small>${esc(meta)}</small></span></button>`; }
+const winCard=x=>oCard("win",x.id,THC[x.thrill]||THC[1],"●".repeat(x.thrill||1)+" "+THR[x.thrill||1],x.name,x.highlight,(x.kind||"")+" · "+(x.from_zurich_min||"?")+" min");
+const trekCard=t=>oCard("trek",t.id,LVL[t.level][2],LVL[t.level][0]+(t.sac?" · "+t.sac:""),t.name,t.highlight,[kmT(t),durT(t),(t.from_zurich_min||"?")+" min from Zurich"].filter(Boolean).join(" · "));
+const miniRow=(attr,id,col,title,meta)=>`<div class="lrow r2" role="button" tabindex="0" data-${attr}="${esc(id)}"><div class="thumb" style="background:linear-gradient(150deg,${col},#14181D)"></div><div style="min-width:0"><div class="t">${esc(title)}</div><div class="s">${esc(meta)}</div></div><span></span></div>`;
+const winRow=x=>miniRow("win",x.id,THC[x.thrill]||THC[1],x.name,(x.kind||"")+" · "+(x.from_zurich_min||"?")+" min");
+const trekRow=t=>miniRow("trek",t.id,LVL[t.level][2],t.name,LVL[t.level][0]+(t.km?" · "+kmT(t):""));
+const campRow=c=>miniRow("camp",c.id,"#1F5E3A",c.name,(c.type||"")+" · "+(c.from_zurich_min||"?")+" min");
+function outdoorsView(){
+  const O=S.outdoor||{trek:[],winter:[],camp:[]};
+  if(!O.trek.length&&!O.winter.length) return `<div class="empty">Loading outdoor ideas…</div>`;
+  const th=S.th||0, lv=S.lv||([12,1,2,3].includes(TODAY.getMonth()+1)?"winter":"easy"), ct=S.ct||"";
+  const ws=O.winter.filter(x=>!th||x.thrill===th).sort((a,b)=>(a.from_zurich_min||999)-(b.from_zurich_min||999));
+  const ts=O.trek.filter(t=>t.level===lv).sort((a,b)=>(a.from_zurich_min||999)-(b.from_zurich_min||999));
+  const types=[...new Set(O.camp.map(c=>c.type))];
+  const cs=O.camp.filter(c=>!ct||c.type===ct).sort((a,b)=>(a.from_zurich_min||999)-(b.from_zurich_min||999));
+  let h="";
+  if(O.winter.length){ h+=sec2("Winter fun",null,ws.length+" · nearest first")+`<div class="chips xchips"><button type="button" class="chip" data-th="0" aria-pressed="${!th}">All</button>${[1,2,3,4].map(n=>`<button type="button" class="chip" data-th="${n}" aria-pressed="${th===n}">${"●".repeat(n)} ${THR[n]}</button>`).join("")}</div><div class="rail orail">${ws.map(winCard).join("")}</div>`; }
+  h+=sec2("Treks",null,ts.length+" · nearest first")+`<div class="lvls">${Object.entries(LVL).map(([k,L])=>`<button type="button" data-lv="${k}" aria-pressed="${lv===k}" style="background:${L[2]}"><b>${L[0]}</b><span>${L[1]}</span></button>`).join("")}</div><div class="rail orail">${ts.map(trekCard).join("")}</div>`;
+  h+=sec2("Sleep outside",null,cs.length+" places")+`<div class="chips xchips"><button type="button" class="chip" data-ct="" aria-pressed="${!ct}">All</button>${types.map(t=>`<button type="button" class="chip" data-ct="${esc(t)}" aria-pressed="${ct===t}">${esc(t)}</button>`).join("")}</div>
+    <div class="law"><b>Wild camping, the short version</b>No Swiss law bans it nationwide. One night above the tree line, small group, leave no trace: usually fine. Never in the National Park, hunting-ban areas, wildlife rest zones or nature reserves, and some villages ban it outright (Zermatt, Lauterbrunnen, Grindelwald, Kandersteg, City of Zurich). Check the <a href="https://map.geo.admin.ch/?layers=ch.bafu.wrz-wildruhezonen_portal,ch.bafu.bundesinventare-jagdbanngebiete" target="_blank" rel="noopener">swisstopo map</a> before you pitch.</div>
+    <div class="col">${cs.map(c=>miniRow("camp",c.id,"#1F5E3A",c.name,[c.type,c.price_text,(c.from_zurich_min||"?")+" min"].filter(Boolean).join(" · "))).join("")}</div>`;
+  h+=`<p class="note" style="margin-top:18px">Always check the trail, the avalanche bulletin (<a href="https://www.slf.ch" target="_blank" rel="noopener">slf.ch</a>) and opening times before you go.</p>`;
+  return h;
+}
+const lk=(u,l)=>safeHref(u)?`<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${l}</a>`:"";
+const fact=(k,v)=>v||v===0?`<li><span class="k">${esc(k)}</span><span>${esc(v)}</span></li>`:"";
+function oSheet(title, col, pill, body){
+  sheetShell(title, `<div class="ohero" style="background:linear-gradient(160deg,${col},#0E1A26)">${MTN}<span class="pill">${esc(pill)}</span></div>${body}`);
+}
+function openWin(id){ const x=(S.outdoor.winter||[]).find(w=>w.id===id); if(!x) return; track("view_outdoor", null, {id});
+  oSheet(x.name, THC[x.thrill]||THC[1], "●".repeat(x.thrill||1)+" "+THR[x.thrill||1], `<p class="lede">${esc(x.description||x.highlight||"")}</p>
+  <ul class="ofacts">${fact("Where",x.place)}${fact("Who",(KDS[x.kids]||"")+(x.min_age?" · from age "+x.min_age:""))}${fact("Price",x.price_text)}${fact("Rental",x.rental)}${fact("Season",x.season)}${fact("Hours",x.hours_text)}${fact("Booking",BKS[x.booking]||x.booking)}${fact("From Zurich",x.from_zurich_min?"about "+x.from_zurich_min+" min":"")}${fact("Safety",x.safety)}</ul>
+  <div class="btnrow">${lk(x.url,"Website")}${lk(x.snow_report_url,"Snow & status")}</div>`); }
+function openTrek(id){ const t=(S.outdoor.trek||[]).find(w=>w.id===id); if(!t) return; track("view_outdoor", null, {id}); const L=LVL[t.level]||LVL.easy;
+  const stats=[kmT(t),durT(t),t.ascent_m!=null?"↑"+t.ascent_m+" m":"",t.descent_m!=null?"↓"+t.descent_m+" m":"",t.high_point_m?"top "+t.high_point_m+" m":""].filter(Boolean);
+  const grade=(t.sac||"")+(t.sac&&!t.sac_verified?" (est.)":"");
+  const sec=(h,b)=>b.replace(/<[^>]+>/g,"").trim()?`<h3 class="oh">${h}</h3>${b}`:"";
+  oSheet(t.name, L[2], L[0]+(grade?" · "+grade:""), `<p class="lede">${esc(t.description||t.highlight||"")}</p>
+  <div class="stats">${stats.map(s=>`<span>${esc(s)}</span>`).join("")}</div>
+  ${sec("The route",`<ul class="ofacts">${fact("Start",t.start_station)}${fact("End",t.loop?"Same place (loop)":t.end_station)}${fact("Season",t.season)}</ul>${(t.route_steps||[]).length?`<ol class="steps">${t.route_steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>`:""}`)}
+  ${sec("With kids",`<ul class="ofacts">${fact("Kids",(KDS[t.kids]||t.kids||"")+(t.min_age?" · from age "+t.min_age:""))}${fact("Note",t.kids_note)}${fact("Buggy",t.buggy)}${fact("Toilets",t.toilets)}${fact("Playground",t.playgrounds)}${fact("Shortcut",t.bail_out)}</ul>`)}
+  ${sec("Food &amp; water",`<ul class="ofacts">${(t.food||[]).map(f=>fact(f.name,[f.at,f.season].filter(Boolean).join(" · "))).join("")}${fact("Water",t.water)}</ul>`)}
+  ${sec("Getting there",`<ul class="ofacts">${fact("Train",t.sbb_connection)}${fact("Lifts",t.lift_cost_text)}${fact("Last lift",t.last_lift_down)}${fact("From Zurich",t.from_zurich_min?"about "+t.from_zurich_min+" min":"")}</ul>`)}
+  ${sec("Safety",`<ul class="ofacts">${fact("Terrain",t.exposure)}${fact("Avalanche",t.avalanche_note)}${fact("Note",t.safety)}</ul>`)}
+  <div class="btnrow">${lk(t.official_url||t.url,"Route page")}${lk(t.swisstopo_url,"Map")}${lk(t.gpx_url,"GPX")}${lk(t.weather_url,"Weather")}</div>`); }
+function openCamp(id){ const c=(S.outdoor.camp||[]).find(w=>w.id===id); if(!c) return; track("view_outdoor", null, {id});
+  oSheet(c.name, "#1F5E3A", c.type||"Sleep outside", `<p class="lede">${esc(c.highlight||"")}</p>
+  <ul class="ofacts">${fact("Price",c.price_text)}${fact("Season",c.season)}${fact("Rules",LEGS[c.legal]||c.legal)}${fact("From Zurich",c.from_zurich_min?"about "+c.from_zurich_min+" min":"")}</ul>
+  <div class="btnrow">${lk(c.url,"Website & booking")}</div>`); }
+
 /* ---------- views ---------- */
 function render(){
   document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.view===S.view));
-  const main=$("#main");
+  document.querySelectorAll(".whosw button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.aud===S.aud));
+  document.body.dataset.view=S.view;
+  const main=$("#main"); const ae=document.activeElement, keepQ=ae&&ae.id==="q2"?[ae.selectionStart,ae.selectionEnd]:null;
   if(!S.loaded){ if(S.dbFailed) main.innerHTML=`<div class="empty">Couldn't load events. Check your connection and pull to refresh.</div>`; return; }
   uidSeq=0;
-  if(S.view==="calendar") main.innerHTML = calendarView();
-  else if(S.view==="who") main.innerHTML = whoView();
+  if(S.view==="explore") main.innerHTML = exploreView();
+  else if(S.view==="outdoors") main.innerHTML = outdoorsView();
   else if(S.view==="ours") main.innerHTML = oursView();
-  else main.innerHTML = discoverView();
+  else main.innerHTML = homeView();
   updCount();
+  if(keepQ){ const q=$("#q2"); if(q){ q.focus(); try{ q.setSelectionRange(keepQ[0],keepQ[1]); }catch(x){} } }
 }
 function statusLine(){
   const m=S.meta||{}; const up=S.events.filter(e=>!isPast(e)); const nw=up.filter(isNew).length;
@@ -372,7 +563,7 @@ function calendarView(){
       `<div class="dots">${evs.slice(0,6).map(e=>`<i style="background:${CATS[e.category]?.c}"></i>`).join("")}</div></div>`; });
   h+=`</div><div class="legend">${Object.entries(CATS).map(([k,v])=>`<span><i style="background:${v.c}"></i>${k}</span>`).join("")}</div>`;
   const sel = S.calSel ? (byDay[S.calSel]||[]) : null;
-  if(sel){ const d=parseD(S.calSel); h+=`<div id="dayHead" style="scroll-margin-top:120px"></div>`+sec(`${DOW[d.getDay()]} ${d.getDate()} ${MONL[d.getMonth()]}`, sel.length)+(sel.length?`<div class="grid">${sel.map(cardHTML).join("")}</div>`:`<div class="empty">Nothing on this day yet.</div>`); }
+  if(sel){ const d=parseD(S.calSel); h+=`<div id="dayHead" style="scroll-margin-top:120px"></div>`+sec(`${DOW[d.getDay()]} ${d.getDate()} ${MONL[d.getMonth()]}`, sel.length)+(sel.length?`<div class="grid">${sel.map(card2).join("")}</div>`:`<div class="empty">Nothing on this day yet.</div>`); }
   else { const inMonth=list.filter(e=>overlaps(e,first,new Date(y,mo+1,0)) && spanDays(e)<=7); h+=sec(`All of ${MONL[mo]}`, inMonth.length, "tap a day to focus")+`<div class="col">${inMonth.map(rowHTML).join("")||'<div class="empty">No events this month with these filters.</div>'}</div>`; }
   if(longRuns.length) h+=sec("Running all month", longRuns.length)+`<div class="col">${longRuns.map(rowHTML).join("")}</div>`;
   return h;
@@ -388,13 +579,17 @@ function oursView(){
   const going=up.filter(e=>peopleFor(e.id).some(([u,st])=>st==="going")).sort((a,b)=>evStart(a)-evStart(b));
   const both=up.filter(e=>peopleFor(e.id).length>=2 && !going.includes(e)).sort((a,b)=>evStart(a)-evStart(b));
   const keen=up.filter(e=>peopleFor(e.id).length===1 && !going.includes(e)).sort((a,b)=>evStart(a)-evStart(b));
-  let h=(window.SO_planner?window.SO_planner.tripsSection():"");
-  h+=sec("We're going", going.length)+(going.length?`<div class="grid">${going.map(cardHTML).join("")}</div>`:`<div class="empty">Mark events ✓ Going and they'll collect here.</div>`);
-  h+=sec("You're both keen", both.length, "time to decide")+(both.length?`<div class="grid">${both.map(cardHTML).join("")}</div>`:`<div class="empty">When you both tap ♥ Keen on the same event, it shows up here.</div>`);
-  h+=sec("One of you is keen", keen.length)+(keen.length?`<div class="grid">${keen.map(cardHTML).join("")}</div>`:`<div class="empty">Nothing yet.</div>`);
+  const nh=Object.keys(S.hidePrefs||{}).length+Object.keys(S.hidden).length;
+  const seg=`<div class="oseg"><button type="button" data-oursmode="list" aria-pressed="${S.oursMode!=="cal"}">List</button><button type="button" data-oursmode="cal" aria-pressed="${S.oursMode==="cal"}">Calendar</button></div>`;
+  const foot=nh?`<button type="button" class="hidlink" data-hidden-open>Hidden (${nh})</button>`:"";
+  if(S.oursMode==="cal") return seg+calendarView()+foot;
+  let h=seg+(window.SO_planner?window.SO_planner.tripsSection():"");
+  h+=sec("We're going", going.length)+(going.length?`<div class="grid">${going.map(card2).join("")}</div>`:`<div class="empty">Mark events ✓ Going and they'll collect here.</div>`);
+  h+=sec("You're both keen", both.length, "time to decide")+(both.length?`<div class="grid">${both.map(card2).join("")}</div>`:`<div class="empty">When you both tap ♥ Keen on the same event, it shows up here.</div>`);
+  h+=sec("One of you is keen", keen.length)+(keen.length?`<div class="grid">${keen.map(card2).join("")}</div>`:`<div class="empty">Nothing yet.</div>`);
   const fr=up.filter(e=>(S.friendPicks[e.id]||[]).length).sort((a,b)=>evStart(a)-evStart(b));
-  h+=sec("Friends' plans", fr.length, "from friends who share with you")+(fr.length?`<div class="grid">${fr.map(cardHTML).join("")}</div>`:`<div class="empty">When friends share their plans with you, their picks show up here. Connect friends under Settings.</div>`);
-  return h;
+  h+=sec("Friends' plans", fr.length, "from friends who share with you")+(fr.length?`<div class="grid">${fr.map(card2).join("")}</div>`:`<div class="empty">When friends share their plans with you, their picks show up here. Connect friends under Settings.</div>`);
+  return h+foot;
 }
 
 /* ---------- detail sheet ---------- */
@@ -873,7 +1068,7 @@ function applyAsk(f, said){
   let n=filtered().length;
   if(!n && S.kw.length){ S.kw=[]; n=filtered().length; }   // keywords too narrow: keep the other filters
   track("search", null, {voice:true, q:String(said).slice(0,140), results:n, filters:f});
-  closeSheet(); if(S.view==="ours") S.view="discover"; render(); window.scrollTo({top:0});
+  closeSheet(); S.view="explore"; render(); window.scrollTo({top:0});
   toast(n?`${n} ${n===1?"event":"events"} · ${S.askSummary}`:"Nothing matches that yet. Try something broader.");
 }
 // Built-in fallback when the AI search isn't available.
@@ -909,7 +1104,7 @@ async function hideEvent(id){
   S.hidden[id]={eventId:id, at:new Date().toISOString(), title:e.title};
   if($("#sheetHost .sheet[data-ev]")) closeSheet();
   render();
-  toast("Hidden: "+e.title, ()=>unhideEvent(id)); track("hide", id);
+  askLess(e); track("hide", id);
   const { error } = await sb.from("hidden").upsert({household_id:S.household.id, event_id:id, by_user:S.uid, title:e.title, category:e.category, tags:e.tags||[]});
   if(error) toast("Couldn't save that: "+error.message);
 }
@@ -931,6 +1126,24 @@ document.addEventListener("click", ev=>{
   const t=ev.target;
   const act=t.closest("[data-act]");
   if(act){ ev.stopPropagation(); const id=act.dataset.id; if(act.dataset.act==="listen"){ listen(id); return; } if(act.dataset.act==="sharemenu"){ togglePop("#sharePop", act); return; } if(act.dataset.act==="calmenu"){ togglePop(".calpop", act); return; } if(act.dataset.act==="readmore"){ const a=act.closest(".about"); a&&a.classList.remove("clamp"); act.remove(); return; } if(act.dataset.act==="when"){ whenCanWeGo(id); return; } if(act.dataset.act==="bookon"){ bookOn(id, act.dataset.on); return; } if(act.dataset.act==="calconnect"){ openCalendarConnect(); return; } if(act.dataset.act==="skip") hideEvent(id); else if(act.dataset.act==="int") setMark(id,"interested"); else if(act.dataset.act==="go") setMark(id,"going"); else if(act.dataset.act==="cal") addToCalendar(id); else if(act.dataset.act==="tix"){ ev.preventDefault(); openTix(id); } else if(act.dataset.act==="tixrefresh") loadTix(id,true); else if(act.dataset.act==="tixclose"){ if(S.tixOpen===id) openTix(id); } return; }
+  { const d=t.closest("[data-goto],[data-xc],[data-gn],[data-th],[data-lv],[data-ct],[data-win],[data-trek],[data-camp],[data-less],[data-less-undo],[data-pref-undo],[data-pref-show],[data-unhide-any],[data-more],[data-oursmode],[data-hidden-open]");
+    if(d){ const x=d.dataset; ev.stopPropagation();
+      if(x.goto){ S.view=x.goto; try{localStorage.setItem("so.view",S.view);}catch(e){} render(); window.scrollTo({top:0}); return; }
+      if(x.xc!==undefined){ S.xc=S.xc===x.xc?"":x.xc; S.gn=""; S.lim={}; render(); return; }
+      if(x.gn!==undefined){ S.gn=x.gn; S.lim={}; render(); return; }
+      if(x.th!==undefined){ S.th=+x.th; render(); return; }
+      if(x.lv!==undefined){ S.lv=x.lv; render(); return; }
+      if(x.ct!==undefined){ S.ct=x.ct; render(); return; }
+      if(x.win){ openWin(x.win); return; } if(x.trek){ openTrek(x.trek); return; } if(x.camp){ openCamp(x.camp); return; }
+      if(x.less){ const val=x.val; if(x.less==="one"){ closeLess(); return; } addPref(x.less,val); lessToast(x.less==="venue"?`Nothing more at <b>${esc(val)}</b>.`:`No more <b>${esc(val)}</b>. Bring it back under Plans → Hidden.`, x.less, val); return; }
+      if(x.lessUndo){ closeLess(); unhideEvent(x.lessUndo); return; }
+      if(x.prefUndo){ closeLess(); removePref(x.prefUndo, x.val); return; }
+      if(x.prefShow){ removePref(x.prefShow, x.val).then(()=>{ if($("#sheetHost [aria-label=Hidden]")) openHiddenList(); }); if($("#sheetHost [aria-label=Hidden]")) setTimeout(openHiddenList,0); return; }
+      if(x.unhideAny){ const e=S.events.find(y=>y.id===x.unhideAny); if(!e) return; if(S.hidden[e.id]) unhideEvent(e.id); ["genre","category","venue"].forEach(k=>{ const v=k==="category"?e.category:e[k]; if(v&&S.hidePrefs&&S.hidePrefs[k+"|"+v]) removePref(k,v); }); return; }
+      if(x.more){ S.lim=Object.assign({},S.lim); S.lim[x.more]=(S.lim[x.more]||(x.more==="list"?40:x.more==="e"?8:4))+(x.more==="list"?60:24); render(); return; }
+      if(x.oursmode){ S.oursMode=x.oursmode; render(); return; }
+      if(x.hiddenOpen!==undefined){ openHiddenList(); return; }
+    } }
   const tr=t.closest("[data-track]"); if(tr){ track(tr.dataset.track, tr.dataset.id||null, tr.dataset.track==="tickets"?{step:"checkout"}:{}); }
   const sh=t.closest("[data-sendev]"); if(sh){ ev.stopPropagation(); shareEvent(sh.dataset.id, sh.dataset.sendev); return; }
   const sv=t.closest("[data-send]"); if(sv){ sendInvite(sv.dataset.send, sv.dataset.who); return; }
@@ -938,14 +1151,14 @@ document.addEventListener("click", ev=>{
   const co=t.closest("[data-contact]"); if(co){ ev.preventDefault(); openContact(co.dataset.contact||"contact"); return; }
   if(t.closest("[data-tips-open]")){ ev.preventDefault(); openTips(); return; }
   const v=t.closest(".seg button"); if(v){ S.view=v.dataset.view; try{localStorage.setItem("so.view",S.view);}catch(e){} render(); window.scrollTo({top:0}); return; }
-  const a=t.closest("[data-aud]"); if(a){ S.aud=a.dataset.aud; buildFilters(); render(); return; }
+  const a=t.closest("[data-aud]"); if(a){ S.aud=a.dataset.aud; try{localStorage.setItem("so.aud",S.aud);}catch(e){} buildFilters(); render(); return; }
   const g=t.closest("[data-tg]"); if(g){ const k=g.dataset.tg; if(S.toggles.has(k)) S.toggles.delete(k); else { S.toggles.add(k); if(k==="gem") S.toggles.delete("big"); if(k==="big") S.toggles.delete("gem"); } buildFilters(); render(); return; }
   const c=t.closest("[data-cat]"); if(c){ const k=c.dataset.cat; S.cats.has(k)?S.cats.delete(k):S.cats.add(k); buildFilters(); render(); return; }
   const cal=t.closest("[data-cal]"); if(cal){ const n=+cal.dataset.cal; S.calMonth = n===0? new Date(TODAY.getFullYear(),TODAY.getMonth(),1) : new Date(S.calMonth.getFullYear(), S.calMonth.getMonth()+n, 1); S.calSel=null; render(); return; }
   const op=t.closest("[data-open]"); if(op && !t.closest(".sheet")){ openSheet(op.dataset.open); return; }
   const day=t.closest("[data-day]"); if(day){ S.calSel = S.calSel===day.dataset.day?null:day.dataset.day; render(); if(S.calSel && window.innerWidth<760){ const h=$("#dayHead"); h&&h.scrollIntoView({behavior:"smooth",block:"start"}); } return; }
   if(t.id==="undoBtn"){ const f=undoFn; undoFn=null; $("#toastHost").innerHTML=""; f&&f(); return; }
-  const rs=t.closest("[data-restore]"); if(rs){ unhideEvent(rs.dataset.restore); return; }
+  const rs=t.closest("[data-restore]"); if(rs){ unhideEvent(rs.dataset.restore); if($("#sheetHost [aria-label=Hidden]")) setTimeout(openHiddenList,0); return; }
   if(t.closest("#openSettings")||t.closest("[data-open-settings]")){ openSettings(); return; }
   if(t.closest("#openMenu")){ openMenu(); return; }
   if(t.closest("#openFilters")){ openFilters(true); return; }
@@ -966,16 +1179,18 @@ document.addEventListener("click", ev=>{
   if((t.dataset && t.dataset.close) || t.closest("button[data-close]")){ closeSheet(); return; }
 });
 document.addEventListener("keydown", ev=>{
-  if(ev.key==="Escape"){ if($("#sheetHost").innerHTML) closeSheet(); else openFilters(false); }
+  if(ev.key==="Escape"){ closeLess(); if($("#sheetHost").innerHTML) closeSheet(); else openFilters(false); }
+  if(ev.key==="Enter"){ const o=ev.target.closest&&ev.target.closest("[data-win],[data-trek],[data-camp]"); if(o && ev.target===o && o.getAttribute("role")==="button"){ o.click(); } }
   if(ev.key==="Enter"){ const op=ev.target.closest&&ev.target.closest("[data-open]"); if(op && ev.target===op){ openSheet(op.dataset.open); } const d=ev.target.closest&&ev.target.closest("[data-day]"); if(d && ev.target===d){ S.calSel=d.dataset.day; render(); } }
 });
 document.addEventListener("change", ev=>{ const s=ev.target.closest&&ev.target.closest("[data-share]"); if(s){ (async()=>{ const {error}=await sb.from("friendships").update({share_plans:s.checked}).eq("household_id",S.household.id).eq("friend_household_id",s.dataset.share); toast(error?error.message:(s.checked?"Now sharing your plans":"Stopped sharing")); })(); } });
 function copyText(t){ if(window.SO_native.isNative && /^https?:/.test(t)){ window.SO_native.share({title:"Swiss Outings", text:"Join us on Swiss Outings", url:t}); return; } try{ navigator.clipboard.writeText(t).then(()=>toast("Copied"),()=>toast(t)); }catch(e){ toast(t); } }
 let qt, qlog; $("#q").addEventListener("input", e=>{ clearTimeout(qt); qt=setTimeout(()=>{ S.q=e.target.value.trim().toLowerCase(); render(); },150); clearTimeout(qlog); qlog=setTimeout(()=>{ if(S.q.length>=3) track("search", null, {q:S.q.slice(0,60), results:filtered().length}); },1800); });
+let q2t; document.addEventListener("input", e=>{ if(e.target.id!=="q2") return; clearTimeout(q2t); const v=e.target.value; q2t=setTimeout(()=>{ S.q=v.trim().toLowerCase(); S.lim={}; render(); },180); clearTimeout(qlog); qlog=setTimeout(()=>{ if(S.q.length>=3) track("search", null, {q:S.q.slice(0,60)}); },1800); });
 $("#when").addEventListener("change", e=>{ S.when=e.target.value; render(); });
 $("#region").addEventListener("change", e=>{ S.region=e.target.value; render(); });
 
 /* ---------- boot ---------- */
 buildFilters(); render();
-window.__app={loadEmailPrefs,setWeekly,S,render,buildFilters,parseD,isPast,poster,esc,fmtStamp,toast,isNew,openSettings,openSheet,track,flushLog,maybeShowTips,openTips,openInvite,openContact,sheetShell,icon,closeSheet,authHeader,ymd,addDays,TODAY,whenText,copyPlain};
+window.__app={loadHidePrefs,loadOutdoor,loadEmailPrefs,setWeekly,S,render,buildFilters,parseD,isPast,poster,esc,fmtStamp,toast,isNew,openSettings,openSheet,track,flushLog,maybeShowTips,openTips,openInvite,openContact,sheetShell,icon,closeSheet,authHeader,ymd,addDays,TODAY,whenText,copyPlain};
 })();

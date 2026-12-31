@@ -300,6 +300,7 @@ function realtime(){
   sb.channel("hh-"+S.household.id)
     .on("postgres_changes",{event:"*",schema:"public",table:"picks",filter:"household_id=eq."+S.household.id}, ()=>{ loadPicks().then(A.render); })
     .on("postgres_changes",{event:"*",schema:"public",table:"hidden",filter:"household_id=eq."+S.household.id}, ()=>{ loadHidden().then(A.render); })
+    .on("postgres_changes",{event:"*",schema:"public",table:"hidden_prefs",filter:"household_id=eq."+S.household.id}, ()=>{ A.loadHidePrefs().then(A.render); })
     .subscribe();
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && S.household){ Promise.all([loadEvents(),loadPicks(),loadHidden(),loadConfig()]).then(()=>{ setSubline(); A.render(); }).catch(()=>{}); } });
 }
@@ -329,7 +330,7 @@ async function start(){
   try{
     await Promise.all([loadEvents(), loadConfig()]);
     await adminImports();
-    await Promise.all([loadPicks(), loadHidden(), window.SO_planner ? window.SO_planner.loadTrips() : null, A.loadEmailPrefs()]);
+    await Promise.all([loadPicks(), loadHidden(), A.loadHidePrefs(), A.loadOutdoor(), window.SO_planner ? window.SO_planner.loadTrips() : null, A.loadEmailPrefs()]);
   }catch(e){ console.error(e); if(!S.events.length){ S.dbFailed=true; } }
   S.loaded = true;
   setSubline();
