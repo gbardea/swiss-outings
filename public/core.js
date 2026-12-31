@@ -31,7 +31,7 @@ Also include Israeli / Jewish and English-speaking expat community events.`;
 /* ---------- state ---------- */
 const S = {
   events: [], hidden: {}, marks: {}, members: {}, friendPicks: {}, config: {}, household: null, isAdmin: false, invites: {}, settings: {emails: []}, meta: null,
-  view: "home", xc:"", gn:"", th:0, lv:"", ct:"", lim:{}, oursMode:"list", hidePrefs:{}, outdoor:{trek:[],winter:[],camp:[]}, aud: "all", cats: new Set(), toggles: new Set(), when: "all", region: "all", q: "",
+  view: "home", xc:"", gn:"", th:0, lv:"", ct:"", lim:{}, oursMode:"list", hidePrefs:{}, opicks:{}, outdoor:{trek:[],winter:[],camp:[]}, aud: "all", cats: new Set(), toggles: new Set(), when: "all", region: "all", q: "",
   whoTab: "Parents", calMonth: new Date(TODAY.getFullYear(), TODAY.getMonth(), 1), calSel: null,
   db: null, user: null, mcp: null, uid: null, me: null, loaded: false, dbFailed: false, canWrite: true
 };
@@ -327,6 +327,34 @@ function isHiddenAny(e){ return !!(S.hidden[e.id]||prefHidden(e)); }
 async function loadHidePrefs(){ try{ const {data}=await sb.from("hidden_prefs").select("kind,value"); const m={}; (data||[]).forEach(r=>m[r.kind+"|"+r.value]=1); S.hidePrefs=m; }catch(x){ S.hidePrefs=S.hidePrefs||{}; } }
 async function addPref(kind,value){ S.hidePrefs=S.hidePrefs||{}; S.hidePrefs[kind+"|"+value]=1; render(); track("hide_"+kind, null, {value}); const {error}=await sb.from("hidden_prefs").upsert({kind,value}); if(error) toast("Couldn't save that: "+error.message); }
 async function removePref(kind,value){ if(S.hidePrefs) delete S.hidePrefs[kind+"|"+value]; render(); await sb.from("hidden_prefs").delete().eq("kind",kind).eq("value",value); }
+async function loadOPicks(){ try{ const {data}=await sb.from("outdoor_picks").select("item_id,user_id,state"); const m={}; (data||[]).forEach(p=>{ (m[p.item_id]=m[p.item_id]||{})[p.user_id]=p.state; }); S.opicks=m; }catch(x){ S.opicks=S.opicks||{}; } }
+function oWant(id){ return !!(S.uid && S.opicks[id] && S.opicks[id][S.uid]); }
+function oPeople(id){ return Object.keys(S.opicks[id]||{}); }
+function oFind(id){ const O=S.outdoor||{}; for(const k of ["winter","trek","camp"]){ const x=(O[k]||[]).find(i=>i.id===id); if(x) return [k,x]; } return [null,null]; }
+async function toggleOPick(id){
+  if(!S.uid||!S.household){ toast("Sign in first."); return; }
+  const on=!oWant(id); window.SO_native.haptic(on?"success":"light"); track(on?"want_outdoor":"unwant_outdoor", null, {id});
+  const m=Object.assign({}, S.opicks[id]||{}); if(on) m[S.uid]="want"; else delete m[S.uid]; S.opicks[id]=m; render(); refreshOSheet(id);
+  const q= on ? sb.from("outdoor_picks").upsert({item_id:id, state:"want", updated_at:new Date().toISOString()}) : sb.from("outdoor_picks").delete().eq("item_id",id).eq("user_id",S.uid);
+  const {error}=await q; if(error) toast("Couldn't save that: "+error.message);
+  else if(on) toast("Saved to Our plans. Invite others from the page.");
+}
+function oWhoLine(id){ const ps=oPeople(id).filter(u=>u!==S.uid); return ps.length?ps.map(u=>esc(personName(u))).join(" & ")+(ps.length>1?" want to go":" wants to go"):""; }
+function oBar(id){ const on=oWant(id); return `<div class="obar"><button type="button" class="btn ${on?"on":"primary"}" data-owant="${esc(id)}" aria-pressed="${on}">${icon("heart")} ${on?"You want to go":"I want to go"}</button><div class="calwrap"><button type="button" class="btn" data-oinv="${esc(id)}" aria-expanded="false">${icon("users")} Invite</button><div class="calpop oinvpop" hidden><button type="button" data-oshare="wa" data-id="${esc(id)}">${icon("wa")} WhatsApp</button><button type="button" data-oshare="mail" data-id="${esc(id)}">${icon("mail")} Email</button><button type="button" data-oshare="more" data-id="${esc(id)}">${icon(navigator.share||window.SO_native.isNative?"share":"link")} ${navigator.share||window.SO_native.isNative?"More options":"Copy link"}</button></div></div></div><p class="owho">${oWhoLine(id)}</p>`; }
+function refreshOSheet(id){ const b=document.querySelector(`#sheetHost [data-osheet="${CSS.escape(id)}"]`); if(b) b.innerHTML=oBar(id); }
+async function shareOutdoor(id, how){
+  const [k,x]=oFind(id); if(!x) return;
+  const url=origin()+"/?o="+encodeURIComponent(id);
+  const meta=k==="winter"?[x.kind,x.place,x.price_text].filter(Boolean).join(" · "):k==="trek"?[LVL[x.level]?LVL[x.level][0]:"",kmT(x),durT(x)].filter(Boolean).join(" · "):[x.type,x.price_text].filter(Boolean).join(" · ");
+  const line=`${x.name}\n${meta}${x.from_zurich_min?"\nAbout "+x.from_zurich_min+" min from Zurich":""}`;
+  track("share_outdoor", null, {id, via:how});
+  if(how==="wa"){ const t=`${line}\n\nShall we go? ${url}`; if(window.SO_native.isNative && await window.SO_native.share({title:x.name,text:t})) return; window.open("https://wa.me/?text="+encodeURIComponent(t), "_blank", "noopener"); return; }
+  if(how==="mail"){ location.href="mailto:?subject="+encodeURIComponent("Shall we go? "+x.name)+"&body="+encodeURIComponent(`${line}\n\n${x.highlight||""}\n\nAll the details: ${url}\n\nFound on Swiss Outings.`); return; }
+  if(window.SO_native.isNative){ window.SO_native.share({title:x.name, text:line, url}); return; }
+  if(navigator.share){ try{ await navigator.share({title:x.name, text:line, url}); }catch(e){} return; }
+  copyPlain(url, "Link copied. Paste it anywhere.");
+}
+function openOutdoor(id){ const [k]=oFind(id); if(k==="winter") openWin(id); else if(k==="trek") openTrek(id); else if(k==="camp") openCamp(id); else toast("That outdoor idea is no longer listed."); }
 async function loadOutdoor(){ try{ const {data}=await sb.from("outdoor_items").select("id,kind,sort,data").order("sort"); const o={trek:[],winter:[],camp:[]}; (data||[]).forEach(r=>{ (o[r.kind]||[]).push(r.data); }); S.outdoor=o; }catch(x){ S.outdoor=S.outdoor||{trek:[],winter:[],camp:[]}; } }
 
 /* the ask card after "Not for us" */
@@ -391,21 +419,27 @@ function sec2(t, link, sub){ return `<div class="sec2"><h2>${esc(t)}</h2>${sub?`
 
 function homeView(){
   const list=filtered();
-  const [wa,wb]=weekendRange();
+  const [wa,wb]=weekendRange(); const WRE_IDS=new Set();
   const wk=list.filter(e=>overlaps(e,TODAY,wb)&&spanDays(e)<30).sort((a,b)=>score(b)-score(a)||evStart(a)-evStart(b)).slice(0,6);
   const book=list.filter(e=>isHot(e)&&dayOnly(evStart(e))<=addDays(TODAY,75)&&!wk.includes(e)).sort((a,b)=>score(b)-score(a)).slice(0,3);
   const later=list.filter(e=>!wk.includes(e)&&!book.includes(e)&&dayOnly(evStart(e))>wb&&dayOnly(evStart(e))<=addDays(TODAY,21)&&spanDays(e)<30).sort((a,b)=>score(b)-score(a)).slice(0,4);
   const mo=TODAY.getMonth()+1, winter=[12,1,2,3].includes(mo);
   const O=S.outdoor||{trek:[],winter:[],camp:[]};
+  const WRE=/(sled|schlitt|rodel|toboggan|ski\b|skiing|skat|eisbahn|ice rink|on ice|snow|schnee|igloo|iglu|fackel|torch|lantern walk|winter|frozen|curling|husky|spengler)/i;
+  const wEv=winter?list.filter(e=>overlaps(e,TODAY,wb)&&spanDays(e)<30&&WRE.test([e.title,e.summary,(e.tags||[]).join(" ")].join(" "))).sort((a,b)=>score(b)-score(a)).slice(0,3):[];
+  const wScore=x=>{ let s=-(x.from_zurich_min||200)/30; if(oWant(x.id)) s+=8; s+=oPeople(x.id).length*3; if(S.aud==="Kids"){ s+= x.kids==="great"?4:x.kids==="adults"?-10:0; s-= (x.thrill||1)>=3?3:0; } else if(S.aud==="Parents"){ s+= (x.thrill||1)>=2?2:0; if(/night|therm|bath|fondue|sleigh/i.test((x.kind||"")+" "+x.name)) s+=3; } else { s+= x.kids==="great"?2:x.kids==="adults"?-4:0; } if(/christmas|market/i.test((x.kind||"")+" "+x.name) && TODAY.getMonth()===0 && TODAY.getDate()>6) s-=10; return s; };
+  wEv.forEach(e=>WRE_IDS.add(e.id)); const wk2=wk.filter(e=>!WRE_IDS.has(e.id)); wk.length=0; wk.push(...wk2);
+  const wAtt=winter?O.winter.slice().sort((a,b)=>wScore(b)-wScore(a)).slice(0,6-wEv.length):[];
   const pool=winter?O.winter.filter(x=>(x.thrill||1)<=3):O.trek.filter(t=>t.level!=="winter"&&t.level!=="challenging");
   const pickO=pool.length?pool[(TODAY.getDate()+TODAY.getMonth())%pool.length]:null;
   const who=S.aud==="Parents"?"for you two":S.aud==="Kids"?"for the kids":"for you";
   let h="";
   h+=`<p class="hello">${esc(DOW[TODAY.getDay()])} ${TODAY.getDate()} ${MONL[TODAY.getMonth()]} · ${list.length} upcoming</p>`;
+  if(winter&&(wAtt.length||wEv.length)){ h+=sec2("Winter fun this weekend", "outdoors", "sledging, skating, snow")+`<div class="rail wrail">${wAtt.slice(0,3).map(winCard).join("")}${wEv.map(card2).join("")}${wAtt.slice(3).map(winCard).join("")}</div>`; }
   h+=sec2("This weekend "+who, "explore", `${DOW[wa.getDay()]} ${wa.getDate()} – ${DOW[wb.getDay()]} ${wb.getDate()} ${MON[wb.getMonth()]}`);
   h+=wk.length?`<div class="rail">${wk.map(card2).join("")}</div>`:`<div class="empty">Nothing this weekend with your settings.</div>`;
   if(book.length) h+=sec2("Worth booking now", null)+`<div class="col">${book.map(row2).join("")}</div>`;
-  if(pickO){ const isW=!!pickO.thrill; h+=sec2("Get outside", "outdoors")+`<button type="button" class="outcard" ${isW?`data-win="${esc(pickO.id)}"`:`data-trek="${esc(pickO.id)}"`}><span class="pills"><span class="pill">${esc(isW?pickO.kind:LVL[pickO.level][0])}</span><span class="pill">${esc(pickO.from_zurich_min||"")} min from Zurich</span></span><b>${esc(pickO.name)}</b><span>${esc(pickO.highlight||"")}</span></button>`; }
+  if(pickO && !winter){ const isW=!!pickO.thrill; h+=sec2("Get outside", "outdoors")+`<button type="button" class="outcard" ${isW?`data-win="${esc(pickO.id)}"`:`data-trek="${esc(pickO.id)}"`}><span class="pills"><span class="pill">${esc(isW?pickO.kind:LVL[pickO.level][0])}</span><span class="pill">${esc(pickO.from_zurich_min||"")} min from Zurich</span></span><b>${esc(pickO.name)}</b><span>${esc(pickO.highlight||"")}</span></button>`; }
   if(later.length) h+=sec2("Coming up", "explore")+`<div class="col">${later.map(row2).join("")}</div>`;
   h+=`<div class="homefoot">${window.SO_planner?window.SO_planner.ctaHTML():""}${statusLine()}</div>`;
   return h;
@@ -453,7 +487,7 @@ const LEGS={"book-required":"Book ahead",allowed:"Allowed",tolerated:"Tolerated 
 const MTN=`<svg class="mtn" viewBox="0 0 248 128" preserveAspectRatio="none" aria-hidden="true"><path d="M0 128 L60 52 L92 84 L140 24 L196 92 L222 66 L248 96 L248 128Z" fill="rgba(255,255,255,.16)"/><path d="M128 40 L140 24 L152 40 L146 36 L140 42 L134 36Z" fill="rgba(255,255,255,.85)"/><path d="M0 128 L40 96 L90 118 L150 90 L210 116 L248 104 L248 128Z" fill="rgba(0,0,0,.25)"/></svg>`;
 const durT=t=>!t.h?"":t.level==="multiday"?t.h+" days":t.h<1?Math.round(t.h*60)+" min":t.h+" h";
 const kmT=t=>t.km?Math.round(t.km*10)/10+" km":"";
-function oCard(attr,id,col,pill,title,blurb,meta){ return `<button type="button" class="ocard" data-${attr}="${esc(id)}"><span class="oart" style="background:linear-gradient(160deg,${col},#0E1A26)">${MTN}<span class="pill">${esc(pill)}</span></span><span class="obody"><b>${esc(title)}</b><span class="blurb">${esc(blurb||"")}</span><small>${esc(meta)}</small></span></button>`; }
+function oCard(attr,id,col,pill,title,blurb,meta){ const on=oWant(id), n=oPeople(id).length; return `<div class="ocard" role="button" tabindex="0" data-${attr}="${esc(id)}"><span class="oart" style="background:linear-gradient(160deg,${col},#0E1A26)">${MTN}<span class="pill">${esc(pill)}</span><button type="button" class="cbtn ${on?"on":""} oheart" data-owant="${esc(id)}" aria-pressed="${on}" aria-label="I want to go: ${esc(title)}">${on?icon("heart"):icon("heart").replace('fill="currentColor"','fill="none"')}</button></span><span class="obody"><b>${esc(title)}</b><span class="blurb">${esc(blurb||"")}</span><small>${esc(meta)}${n&&!on?" · ♥ "+esc(oWhoLine(id)):""}</small></span></div>`; }
 const winCard=x=>oCard("win",x.id,THC[x.thrill]||THC[1],"●".repeat(x.thrill||1)+" "+THR[x.thrill||1],x.name,x.highlight,(x.kind||"")+" · "+(x.from_zurich_min||"?")+" min");
 const trekCard=t=>oCard("trek",t.id,LVL[t.level][2],LVL[t.level][0]+(t.sac?" · "+t.sac:""),t.name,t.highlight,[kmT(t),durT(t),(t.from_zurich_min||"?")+" min from Zurich"].filter(Boolean).join(" · "));
 const miniRow=(attr,id,col,title,meta)=>`<div class="lrow r2" role="button" tabindex="0" data-${attr}="${esc(id)}"><div class="thumb" style="background:linear-gradient(150deg,${col},#14181D)"></div><div style="min-width:0"><div class="t">${esc(title)}</div><div class="s">${esc(meta)}</div></div><span></span></div>`;
@@ -473,19 +507,19 @@ function outdoorsView(){
   h+=sec2("Treks",null,ts.length+" · nearest first")+`<div class="lvls">${Object.entries(LVL).map(([k,L])=>`<button type="button" data-lv="${k}" aria-pressed="${lv===k}" style="background:${L[2]}"><b>${L[0]}</b><span>${L[1]}</span></button>`).join("")}</div><div class="rail orail">${ts.map(trekCard).join("")}</div>`;
   h+=sec2("Sleep outside",null,cs.length+" places")+`<div class="chips xchips"><button type="button" class="chip" data-ct="" aria-pressed="${!ct}">All</button>${types.map(t=>`<button type="button" class="chip" data-ct="${esc(t)}" aria-pressed="${ct===t}">${esc(t)}</button>`).join("")}</div>
     <div class="law"><b>Wild camping, the short version</b>No Swiss law bans it nationwide. One night above the tree line, small group, leave no trace: usually fine. Never in the National Park, hunting-ban areas, wildlife rest zones or nature reserves, and some villages ban it outright (Zermatt, Lauterbrunnen, Grindelwald, Kandersteg, City of Zurich). Check the <a href="https://map.geo.admin.ch/?layers=ch.bafu.wrz-wildruhezonen_portal,ch.bafu.bundesinventare-jagdbanngebiete" target="_blank" rel="noopener">swisstopo map</a> before you pitch.</div>
-    <div class="col">${cs.map(c=>miniRow("camp",c.id,"#1F5E3A",c.name,[c.type,c.price_text,(c.from_zurich_min||"?")+" min"].filter(Boolean).join(" · "))).join("")}</div>`;
+    <div class="rail orail">${cs.map(c=>oCard("camp",c.id,"#1F5E3A",c.type||"Sleep outside",c.name,c.highlight,[c.price_text,(c.from_zurich_min||"?")+" min"].filter(Boolean).join(" · "))).join("")}</div>`;
   h+=`<p class="note" style="margin-top:18px">Always check the trail, the avalanche bulletin (<a href="https://www.slf.ch" target="_blank" rel="noopener">slf.ch</a>) and opening times before you go.</p>`;
   return h;
 }
 const lk=(u,l)=>safeHref(u)?`<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${l}</a>`:"";
 const fact=(k,v)=>v||v===0?`<li><span class="k">${esc(k)}</span><span>${esc(v)}</span></li>`:"";
-function oSheet(title, col, pill, body){
-  sheetShell(title, `<div class="ohero" style="background:linear-gradient(160deg,${col},#0E1A26)">${MTN}<span class="pill">${esc(pill)}</span></div>${body}`);
+function oSheet(title, col, pill, body, id){
+  sheetShell(title, `<div class="ohero" style="background:linear-gradient(160deg,${col},#0E1A26)">${MTN}<span class="pill">${esc(pill)}</span></div><div data-osheet="${esc(id)}">${oBar(id)}</div>${body}`);
 }
 function openWin(id){ const x=(S.outdoor.winter||[]).find(w=>w.id===id); if(!x) return; track("view_outdoor", null, {id});
   oSheet(x.name, THC[x.thrill]||THC[1], "●".repeat(x.thrill||1)+" "+THR[x.thrill||1], `<p class="lede">${esc(x.description||x.highlight||"")}</p>
   <ul class="ofacts">${fact("Where",x.place)}${fact("Who",(KDS[x.kids]||"")+(x.min_age?" · from age "+x.min_age:""))}${fact("Price",x.price_text)}${fact("Rental",x.rental)}${fact("Season",x.season)}${fact("Hours",x.hours_text)}${fact("Booking",BKS[x.booking]||x.booking)}${fact("From Zurich",x.from_zurich_min?"about "+x.from_zurich_min+" min":"")}${fact("Safety",x.safety)}</ul>
-  <div class="btnrow">${lk(x.url,"Website")}${lk(x.snow_report_url,"Snow & status")}</div>`); }
+  <div class="btnrow">${lk(x.url,"Website")}${lk(x.snow_report_url,"Snow & status")}</div>`, id); }
 function openTrek(id){ const t=(S.outdoor.trek||[]).find(w=>w.id===id); if(!t) return; track("view_outdoor", null, {id}); const L=LVL[t.level]||LVL.easy;
   const stats=[kmT(t),durT(t),t.ascent_m!=null?"↑"+t.ascent_m+" m":"",t.descent_m!=null?"↓"+t.descent_m+" m":"",t.high_point_m?"top "+t.high_point_m+" m":""].filter(Boolean);
   const grade=(t.sac||"")+(t.sac&&!t.sac_verified?" (est.)":"");
@@ -497,11 +531,11 @@ function openTrek(id){ const t=(S.outdoor.trek||[]).find(w=>w.id===id); if(!t) r
   ${sec("Food &amp; water",`<ul class="ofacts">${(t.food||[]).map(f=>fact(f.name,[f.at,f.season].filter(Boolean).join(" · "))).join("")}${fact("Water",t.water)}</ul>`)}
   ${sec("Getting there",`<ul class="ofacts">${fact("Train",t.sbb_connection)}${fact("Lifts",t.lift_cost_text)}${fact("Last lift",t.last_lift_down)}${fact("From Zurich",t.from_zurich_min?"about "+t.from_zurich_min+" min":"")}</ul>`)}
   ${sec("Safety",`<ul class="ofacts">${fact("Terrain",t.exposure)}${fact("Avalanche",t.avalanche_note)}${fact("Note",t.safety)}</ul>`)}
-  <div class="btnrow">${lk(t.official_url||t.url,"Route page")}${lk(t.swisstopo_url,"Map")}${lk(t.gpx_url,"GPX")}${lk(t.weather_url,"Weather")}</div>`); }
+  <div class="btnrow">${lk(t.official_url||t.url,"Route page")}${lk(t.swisstopo_url,"Map")}${lk(t.gpx_url,"GPX")}${lk(t.weather_url,"Weather")}</div>`, id); }
 function openCamp(id){ const c=(S.outdoor.camp||[]).find(w=>w.id===id); if(!c) return; track("view_outdoor", null, {id});
   oSheet(c.name, "#1F5E3A", c.type||"Sleep outside", `<p class="lede">${esc(c.highlight||"")}</p>
   <ul class="ofacts">${fact("Price",c.price_text)}${fact("Season",c.season)}${fact("Rules",LEGS[c.legal]||c.legal)}${fact("From Zurich",c.from_zurich_min?"about "+c.from_zurich_min+" min":"")}</ul>
-  <div class="btnrow">${lk(c.url,"Website & booking")}</div>`); }
+  <div class="btnrow">${lk(c.url,"Website & booking")}</div>`, id); }
 
 /* ---------- views ---------- */
 function render(){
@@ -587,6 +621,8 @@ function oursView(){
   h+=sec("We're going", going.length)+(going.length?`<div class="grid">${going.map(card2).join("")}</div>`:`<div class="empty">Mark events ✓ Going and they'll collect here.</div>`);
   h+=sec("You're both keen", both.length, "time to decide")+(both.length?`<div class="grid">${both.map(card2).join("")}</div>`:`<div class="empty">When you both tap ♥ Keen on the same event, it shows up here.</div>`);
   h+=sec("One of you is keen", keen.length)+(keen.length?`<div class="grid">${keen.map(card2).join("")}</div>`:`<div class="empty">Nothing yet.</div>`);
+  const O=S.outdoor||{}; const oList=["winter","trek","camp"].flatMap(k=>(O[k]||[]).filter(x=>oPeople(x.id).length).map(x=>[k,x]));
+  h+=sec("Outdoor ideas we want to do", oList.length)+(oList.length?`<div class="rail orail">${oList.map(([k,x])=>k==="winter"?winCard(x):k==="trek"?trekCard(x):oCard("camp",x.id,"#1F5E3A",x.type||"Sleep outside",x.name,x.highlight,[x.price_text,(x.from_zurich_min||"?")+" min"].filter(Boolean).join(" · "))).join("")}</div>`:`<div class="empty">Tap ♥ on a sledge run, trek or camping spot in Outdoors and it lands here.</div>`);
   const fr=up.filter(e=>(S.friendPicks[e.id]||[]).length).sort((a,b)=>evStart(a)-evStart(b));
   h+=sec("Friends' plans", fr.length, "from friends who share with you")+(fr.length?`<div class="grid">${fr.map(card2).join("")}</div>`:`<div class="empty">When friends share their plans with you, their picks show up here. Connect friends under Settings.</div>`);
   return h+foot;
@@ -1126,6 +1162,9 @@ document.addEventListener("click", ev=>{
   const t=ev.target;
   const act=t.closest("[data-act]");
   if(act){ ev.stopPropagation(); const id=act.dataset.id; if(act.dataset.act==="listen"){ listen(id); return; } if(act.dataset.act==="sharemenu"){ togglePop("#sharePop", act); return; } if(act.dataset.act==="calmenu"){ togglePop(".calpop", act); return; } if(act.dataset.act==="readmore"){ const a=act.closest(".about"); a&&a.classList.remove("clamp"); act.remove(); return; } if(act.dataset.act==="when"){ whenCanWeGo(id); return; } if(act.dataset.act==="bookon"){ bookOn(id, act.dataset.on); return; } if(act.dataset.act==="calconnect"){ openCalendarConnect(); return; } if(act.dataset.act==="skip") hideEvent(id); else if(act.dataset.act==="int") setMark(id,"interested"); else if(act.dataset.act==="go") setMark(id,"going"); else if(act.dataset.act==="cal") addToCalendar(id); else if(act.dataset.act==="tix"){ ev.preventDefault(); openTix(id); } else if(act.dataset.act==="tixrefresh") loadTix(id,true); else if(act.dataset.act==="tixclose"){ if(S.tixOpen===id) openTix(id); } return; }
+  { const ow=t.closest("[data-owant]"); if(ow){ ev.stopPropagation(); toggleOPick(ow.dataset.owant); return; }
+    const oi=t.closest("[data-oinv]"); if(oi){ ev.stopPropagation(); togglePop(".oinvpop", oi); return; }
+    const os=t.closest("[data-oshare]"); if(os){ ev.stopPropagation(); shareOutdoor(os.dataset.id, os.dataset.oshare); return; } }
   { const d=t.closest("[data-goto],[data-xc],[data-gn],[data-th],[data-lv],[data-ct],[data-win],[data-trek],[data-camp],[data-less],[data-less-undo],[data-pref-undo],[data-pref-show],[data-unhide-any],[data-more],[data-oursmode],[data-hidden-open]");
     if(d){ const x=d.dataset; ev.stopPropagation();
       if(x.goto){ S.view=x.goto; try{localStorage.setItem("so.view",S.view);}catch(e){} render(); window.scrollTo({top:0}); return; }
@@ -1192,5 +1231,5 @@ $("#region").addEventListener("change", e=>{ S.region=e.target.value; render(); 
 
 /* ---------- boot ---------- */
 buildFilters(); render();
-window.__app={loadHidePrefs,loadOutdoor,loadEmailPrefs,setWeekly,S,render,buildFilters,parseD,isPast,poster,esc,fmtStamp,toast,isNew,openSettings,openSheet,track,flushLog,maybeShowTips,openTips,openInvite,openContact,sheetShell,icon,closeSheet,authHeader,ymd,addDays,TODAY,whenText,copyPlain};
+window.__app={loadOPicks,openOutdoor,loadHidePrefs,loadOutdoor,loadEmailPrefs,setWeekly,S,render,buildFilters,parseD,isPast,poster,esc,fmtStamp,toast,isNew,openSettings,openSheet,track,flushLog,maybeShowTips,openTips,openInvite,openContact,sheetShell,icon,closeSheet,authHeader,ymd,addDays,TODAY,whenText,copyPlain};
 })();

@@ -15,6 +15,7 @@ function cacheSet(k,v){ try{ v==null?localStorage.removeItem("so."+k):localStora
 if(params.get("invite")) cacheSet("pending", {invite: params.get("invite").toUpperCase()});
 if(params.get("join")) cacheSet("pending", {join: params.get("join").toUpperCase()});
 if(params.get("e")) cacheSet("openEvent", params.get("e"));
+if(params.get("o")) cacheSet("openOutdoor", params.get("o"));
 const pending = () => cacheGet("pending") || {};
 
 /* ---------- friendly errors ---------- */
@@ -300,6 +301,7 @@ function realtime(){
   sb.channel("hh-"+S.household.id)
     .on("postgres_changes",{event:"*",schema:"public",table:"picks",filter:"household_id=eq."+S.household.id}, ()=>{ loadPicks().then(A.render); })
     .on("postgres_changes",{event:"*",schema:"public",table:"hidden",filter:"household_id=eq."+S.household.id}, ()=>{ loadHidden().then(A.render); })
+    .on("postgres_changes",{event:"*",schema:"public",table:"outdoor_picks",filter:"household_id=eq."+S.household.id}, ()=>{ A.loadOPicks().then(A.render); })
     .on("postgres_changes",{event:"*",schema:"public",table:"hidden_prefs",filter:"household_id=eq."+S.household.id}, ()=>{ A.loadHidePrefs().then(A.render); })
     .subscribe();
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && S.household){ Promise.all([loadEvents(),loadPicks(),loadHidden(),loadConfig()]).then(()=>{ setSubline(); A.render(); }).catch(()=>{}); } });
@@ -330,7 +332,7 @@ async function start(){
   try{
     await Promise.all([loadEvents(), loadConfig()]);
     await adminImports();
-    await Promise.all([loadPicks(), loadHidden(), A.loadHidePrefs(), A.loadOutdoor(), window.SO_planner ? window.SO_planner.loadTrips() : null, A.loadEmailPrefs()]);
+    await Promise.all([loadPicks(), loadHidden(), A.loadHidePrefs(), A.loadOutdoor(), A.loadOPicks(), window.SO_planner ? window.SO_planner.loadTrips() : null, A.loadEmailPrefs()]);
   }catch(e){ console.error(e); if(!S.events.length){ S.dbFailed=true; } }
   S.loaded = true;
   setSubline();
@@ -338,6 +340,8 @@ async function start(){
   realtime();
   A.track("app_open", null, {installed: IG.isStandalone(), platform: IG.platform()});
   if(params.get("cal")){ A.toast(params.get("cal")==="connected" ? "Calendar connected. Tap “When can we go?” on any event." : "Couldn't connect the calendar. Please try again."); history.replaceState(null,"","/"); }
+  const ov = cacheGet("openOutdoor");
+  if(ov){ cacheSet("openOutdoor", null); history.replaceState(null,"","/"); A.openOutdoor(ov); return; }
   const ev = cacheGet("openEvent");
   if(ev){ cacheSet("openEvent", null); history.replaceState(null,"","/"); if(S.events.some(x=>x.id===ev)) A.openSheet(ev); else A.toast("That event has finished or was removed."); }
   else A.maybeShowTips();

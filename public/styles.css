@@ -952,3 +952,15 @@ body.filters-open header.top{backdrop-filter:none;-webkit-backdrop-filter:none;b
 #filters .search{display:none}
 @keyframes lessup{from{transform:translate(-50%,20px);opacity:0}}
 @media (max-width:520px){.brand .sw1{display:none}}
+/* outdoor picks + invite */
+.ocard{position:relative}
+.oart .oheart{position:absolute;top:8px;right:8px;width:38px;height:38px}
+.obar{display:flex;gap:8px;flex-wrap:wrap}
+.obar>.btn{flex:1 1 160px;justify-content:center}
+.obar .calwrap{flex:1 1 160px}
+.obar .btn.on{background:color-mix(in srgb,var(--heart) 12%,var(--surface));border-color:var(--heart);color:var(--heart)}
+.obar .btn svg{width:17px;height:17px}
+.owho{margin:-6px 0 0;color:var(--muted);font-size:13px;min-height:0}
+.owho:empty{display:none}
+.wrail{grid-auto-columns:minmax(250px,300px)}
+.wrail .card.c2 .art{aspect-ratio:auto;height:120px}
