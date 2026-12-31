@@ -813,45 +813,7 @@ async function setMark(id, state){
 }
 
 /* ---------- settings ---------- */
-async function openSettings(){
-  const h=S.household||{}; const brief=(S.config.brief||"");
-  let friends=[];
-  try{ const r=await sb.from("friendships").select("household_id,friend_household_id,share_plans"); friends=r.data||[]; }catch(e){}
-  const mine=friends.filter(f=>f.household_id===h.id);
-  const ids=[...new Set(mine.map(f=>f.friend_household_id))]; let names={};
-  if(ids.length){ const r=await sb.from("households").select("id,name").in("id",ids); (r.data||[]).forEach(x=>names[x.id]=x.name); }
-  const members=Object.values(S.members);
-  $("#sheetHost").innerHTML=`<div class="scrim" data-close="1"><div class="sheet" role="dialog" aria-modal="true" aria-label="Settings"><div class="inner" style="padding-top:calc(22px + env(safe-area-inset-top,0px))">
-    <div style="display:flex;align-items:center;gap:10px"><h2 style="margin-right:auto">Settings</h2><button class="iconbtn" data-close="1" aria-label="Close">${icon("x")}</button></div>
-    <div class="form">
-      <div><label>Your household</label>
-        <div class="hidrow"><input id="hhName" value="${esc(h.name||"")}" aria-label="Household name" style="flex:1;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:9px 11px"><button class="chip" id="saveHh" type="button">Save</button></div>
-        <p class="desc" style="margin:8px 0 4px">Members: ${members.map(m=>esc(m.display_name||"Member")).join(", ")||"just you"}</p>
-        <p class="desc" style="margin:4px 0">Partner's code: <b class="mono" style="color:var(--ink)">${esc(h.join_code||"")}</b> · or <a href="#" data-invite-open>send them a link</a></p>
-      </div>
-      <div><label>Friends</label>
-        <p class="desc" style="margin:6px 0 8px">Friends who join with your link are connected to you. Your plans stay private unless you switch on sharing for that friend.</p>
-        <div class="btnrow"><button class="btn primary" type="button" data-invite-open>${icon("users")} Invite friends</button></div>
-        <div class="hidrow" style="margin-top:6px"><input id="friendCode" placeholder="Friend’s friend-code" style="flex:1;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:9px 11px"><button class="chip" type="button" id="connectFriend">Connect</button></div>
-        <p class="desc" style="margin:4px 0">Your friend-code: <b class="mono" style="color:var(--ink)">${esc(h.friend_code||"")}</b></p>
-        ${mine.map(f=>`<div class="hidrow"><span>${esc(names[f.friend_household_id]||"Friend")}</span><label style="display:flex;align-items:center;gap:6px;font:500 13px var(--f-body);text-transform:none;letter-spacing:0;color:var(--ink)"><input type="checkbox" data-share="${esc(f.friend_household_id)}" ${f.share_plans?"checked":""}> Share our plans</label></div>`).join("")||'<p class="desc" style="margin:4px 0">No friends connected yet.</p>'}
-      </div>
-      <div id="mailSet"><label>Sunday email</label><p class="desc" style="margin:6px 0 8px">The best picks for your family, every Sunday morning. One click to stop.</p>
-        <label class="tick"><input type="checkbox" id="weeklyOn" ${S.emailPrefs&&S.emailPrefs.weekly?"checked":""}> Send me “Swiss Outings Sunday”</label></div>
-      <div id="calSet"><label>Your calendar</label><p class="desc" style="margin:6px 0 8px">Used by “When can we go?” to suggest dates you're free. Only busy/free times are checked.</p><div id="calSetBody" class="desc">Checking…</div></div>
-      ${S.isAdmin?`<div><label for="brief">The brief (admin)</label><p class="desc" style="margin:6px 0 8px">The daily scan reads this before it searches.</p><textarea id="brief">${esc(brief)}</textarea><div class="btnrow" style="margin-top:8px"><button class="btn primary" type="button" id="saveBrief">Save brief</button></div></div>`:""}
-      <p class="note">Daily scan: every morning. ${S.config.scan&&S.config.scan.lastRun?"Last run "+esc(fmtStamp(S.config.scan.lastRun))+". "+esc(S.config.scan.lastNote||""):""}</p>
-      <div><label>Hidden events (${Object.keys(S.hidden).length})</label><p class="desc" style="margin:6px 0 8px">Events your household marked “Not for us”. The daily scan learns from this list.</p>${Object.values(S.hidden).sort((a,b)=>(b.at||"").localeCompare(a.at||"")).map(x=>`<div class="hidrow"><span>${esc(x.title||x.eventId)}</span><button type="button" class="chip" data-restore="${esc(x.eventId)}">Restore</button></div>`).join("")||'<p class="desc" style="margin:0">Nothing hidden yet.</p>'}</div>
-      <div class="btnrow"><button class="btn" type="button" id="signOut">Sign out</button><button class="btn" type="button" id="leaveHh" style="color:var(--bad)">Delete my account</button></div>
-      <p class="note">Privacy: we store your email, name, household and picks to run the app. Nothing is shared outside your household unless you switch on sharing for a friend. “Delete my account” permanently removes your login, email, picks and activity. <a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></p>
-    </div></div></div></div>`;
-  document.body.style.overflow="hidden";
-  calStatus().then(c=>{ const el=$("#calSetBody"); if(!el) return; el.innerHTML = c
-    ? `<div class="hidrow"><span>✓ ${esc(c.label||c.provider)}</span><button class="chip" type="button" id="calOff">Disconnect</button></div>`
-    : `<button class="btn" type="button" data-act="calconnect">${icon("calq")} Connect my calendar</button>`;
-    const off=$("#calOff"); if(off) off.onclick=async()=>{ await sb.rpc("delete_my_calendar"); toast("Calendar disconnected"); openSettings(); }; });
-}
-
+async function openSettings(){ return openMenu(); }
 /* ---------- Sunday email opt-in ---------- */
 async function loadEmailPrefs(){ try{ const {data,error}=await sb.from("email_prefs").select("weekly").maybeSingle(); S.emailPrefs = error ? null : (data || false); }catch(x){ S.emailPrefs=null; } }
 async function setWeekly(on, from){
@@ -863,18 +825,44 @@ async function setWeekly(on, from){
 
 /* ---------- main menu ---------- */
 function openMenu(){
-  const me=S.members[S.uid]||{}, IG=window.SO_install;
-  const row=(attrs, ic, t, sub)=>`<button class="ig-row" type="button" ${attrs}><span class="rowic">${icon(ic)}</span><span><b>${t}</b><small>${sub}</small></span><span aria-hidden="true">›</span></button>`;
-  sheetShell(me.display_name?("Hi "+me.display_name):"Menu", `<div class="setrows">
-    ${row('data-story="menu"',"pin","How it works","What we cover and how often we update")}
-    ${row("data-open-settings","gear","Settings","Household, partner, friends, calendar, account")}
-    ${row("data-invite-open","users","Invite people","Send a link by WhatsApp or email")}
-    ${row("data-tips-open","phone",IG&&IG.isStandalone()?"Help":"Install the app &amp; help","Put Swiss Outings on your home screen")}
-    ${row('data-contact="venue"',"pin","Suggest a venue or place","We'll check it every morning")}
-    ${row('data-contact="contact"',"mail","Contact us","Questions, ideas, problems")}
-    <a class="ig-row" href="/privacy" target="_blank" rel="noopener"><span class="rowic">${icon("star")}</span><span><b>Privacy &amp; legal</b><small>What we store, who runs Swiss Outings</small></span><span aria-hidden="true">›</span></a>
-    ${S.isAdmin?`<a class="ig-row" href="/admin.html"><span class="rowic">${icon("cal")}</span><span><b>Admin dashboard</b><small>Users, activity, events, messages</small></span><span aria-hidden="true">›</span></a>`:""}
-  </div>`);
+  const h=S.household||{}, me=S.members[S.uid]||{}, IG=window.SO_install;
+  const members=Object.values(S.members);
+  const nh=Object.keys(S.hidePrefs||{}).length+Object.keys(S.hidden).length;
+  const row=(attrs, ic, t, sub, right)=>`<button class="mrow" type="button" ${attrs}><span class="mic">${icon(ic)}</span><span class="mt"><b>${t}</b>${sub?`<small>${sub}</small>`:""}</span>${right||'<span class="mch" aria-hidden="true">›</span>'}</button>`;
+  const link=(href, ic, t, sub)=>`<a class="mrow" href="${href}" target="_blank" rel="noopener"><span class="mic">${icon(ic)}</span><span class="mt"><b>${t}</b>${sub?`<small>${sub}</small>`:""}</span><span class="mch" aria-hidden="true">›</span></a>`;
+  const grp=(t, inner)=>`<section class="mgrp"><h3>${t}</h3><div class="mcard">${inner}</div></section>`;
+  $("#sheetHost").innerHTML=`<div class="scrim" data-close="1"><div class="sheet menu2" role="dialog" aria-modal="true" aria-label="Menu"><div class="inner">
+    <div class="mhead"><span class="mav" style="background:${colorFor(S.uid||"x")}">${esc(initials(me.display_name||"You"))}</span><div><h2>${esc(me.display_name||"You")}</h2><p>${esc(S.email||"")}</p></div><button class="iconbtn" data-close="1" aria-label="Close">${icon("x")}</button></div>
+    ${grp("Your household", `
+      <div class="mfield"><label for="hhName">Household name</label><div class="mline"><input id="hhName" class="inp" value="${esc(h.name||"")}"><button class="chip" id="saveHh" type="button">Save</button></div></div>
+      <div class="mmembers">${members.map(m=>`<span class="mpill"><i style="background:${colorFor(m.user_id)}">${esc(initials(m.display_name||"?"))}</i>${esc(m.display_name||"Member")}</span>`).join("")}</div>
+      ${row('data-invite-open', "heart", members.length>1?"Invite another family member":"Invite your partner", "They see your ♥ and ✓ right away")}`)}
+    ${grp("Friends", `<div id="mFriends"><p class="mnote">Loading…</p></div>
+      ${row('data-invite-open', "users", "Invite friends", "Send a link by WhatsApp or email")}`)}
+    ${grp("Calendar &amp; email", `<div id="mCal">${row('data-act="calconnect"', "calq", "Connect your calendar", "So “When can we go?” knows when you're free")}</div>
+      <label class="mrow mtog"><span class="mic">${icon("mail")}</span><span class="mt"><b>Sunday email</b><small>The best picks for your family, every Sunday</small></span><input type="checkbox" id="weeklyOn" ${S.emailPrefs&&S.emailPrefs.weekly?"checked":""}><span class="w2-sw" aria-hidden="true"></span></label>`)}
+    ${grp("What you see", `${row('data-hidden-open', "x", "Hidden", nh?nh+" hidden genres, venues or events":"Nothing hidden")}
+      ${row('data-openfilters', "sliders", "Filters", "Region, dates, price, language")}`)}
+    ${grp("Help", `${row('data-story="menu"', "pin", "How it works", "What we cover and how often we update")}
+      ${row("data-tips-open", "phone", IG&&IG.isStandalone()?"Using the app":"Put it on your home screen", "Opens full-screen, just like an app")}
+      ${row('data-contact="venue"', "star", "Suggest a place", "We'll check it every morning")}
+      ${row('data-contact="contact"', "help", "Contact us", "Questions, ideas, problems")}
+      ${link("/privacy", "link", "Privacy &amp; legal", "What we store and why")}
+      ${S.isAdmin?`<a class="mrow" href="/admin.html"><span class="mic">${icon("cal")}</span><span class="mt"><b>Admin dashboard</b><small>Users, activity, events</small></span><span class="mch">›</span></a>`:""}`)}
+    ${S.isAdmin?grp("The brief (admin)", `<div class="mfield"><textarea id="brief" rows="6">${esc(S.config.brief||"")}</textarea><div class="mline" style="margin-top:8px"><button class="btn primary" type="button" id="saveBrief">Save brief</button></div></div>`):""}
+    <div class="mfoot"><button class="btn" type="button" id="signOut">Sign out</button><button class="btn mdanger" type="button" id="leaveHh">Delete my account</button></div>
+    <p class="mnote center">Daily scan ${S.config.scan&&S.config.scan.lastRun?"· last run "+esc(fmtStamp(S.config.scan.lastRun)):""}</p>
+  </div></div></div>`;
+  document.body.style.overflow="hidden";
+  (async()=>{
+    let friends=[]; try{ const r=await sb.from("friendships").select("household_id,friend_household_id,share_plans"); friends=(r.data||[]).filter(f=>f.household_id===h.id); }catch(e){}
+    const ids=[...new Set(friends.map(f=>f.friend_household_id))]; let names={};
+    if(ids.length){ try{ const r=await sb.from("households").select("id,name").in("id",ids); (r.data||[]).forEach(x=>names[x.id]=x.name); }catch(e){} }
+    const el=$("#mFriends"); if(!el) return;
+    el.innerHTML = friends.length ? friends.map(f=>`<label class="mrow mtog"><span class="mic">${icon("users")}</span><span class="mt"><b>${esc(names[f.friend_household_id]||"Friend")}</b><small>Share our plans with them</small></span><input type="checkbox" data-share="${esc(f.friend_household_id)}" ${f.share_plans?"checked":""}><span class="w2-sw" aria-hidden="true"></span></label>`).join("")
+      : `<p class="mnote">No friends connected yet. Friends who join with your link appear here.</p>`;
+  })();
+  calStatus().then(c=>{ const el=$("#mCal"); if(!el||!c) return; el.innerHTML=`<div class="mrow"><span class="mic">${icon("calq")}</span><span class="mt"><b>Calendar connected</b><small>${esc(c.label||c.provider)}</small></span><button class="chip" type="button" id="calOff">Disconnect</button></div>`; const off=$("#calOff"); if(off) off.onclick=async()=>{ await sb.rpc("delete_my_calendar"); toast("Calendar disconnected"); openMenu(); }; });
 }
 
 /* ---------- sharing an event ---------- */
@@ -1165,9 +1153,10 @@ document.addEventListener("click", ev=>{
   { const ow=t.closest("[data-owant]"); if(ow){ ev.stopPropagation(); toggleOPick(ow.dataset.owant); return; }
     const oi=t.closest("[data-oinv]"); if(oi){ ev.stopPropagation(); togglePop(".oinvpop", oi); return; }
     const os=t.closest("[data-oshare]"); if(os){ ev.stopPropagation(); shareOutdoor(os.dataset.id, os.dataset.oshare); return; } }
+  if(t.closest("[data-openfilters]")){ closeSheet(); S.view="explore"; render(); openFilters(true); return; }
   { const d=t.closest("[data-goto],[data-xc],[data-gn],[data-th],[data-lv],[data-ct],[data-win],[data-trek],[data-camp],[data-less],[data-less-undo],[data-pref-undo],[data-pref-show],[data-unhide-any],[data-more],[data-oursmode],[data-hidden-open]");
     if(d){ const x=d.dataset; ev.stopPropagation();
-      if(x.goto){ S.view=x.goto; try{localStorage.setItem("so.view",S.view);}catch(e){} render(); window.scrollTo({top:0}); return; }
+      if(x.goto){ if($("#sheetHost").innerHTML) closeSheet(); S.view=x.goto; try{localStorage.setItem("so.view",S.view);}catch(e){} render(); window.scrollTo({top:0}); return; }
       if(x.xc!==undefined){ S.xc=S.xc===x.xc?"":x.xc; S.gn=""; S.lim={}; render(); return; }
       if(x.gn!==undefined){ S.gn=x.gn; S.lim={}; render(); return; }
       if(x.th!==undefined){ S.th=+x.th; render(); return; }
