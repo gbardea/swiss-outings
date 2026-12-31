@@ -31,7 +31,7 @@ Also include Israeli / Jewish and English-speaking expat community events.`;
 /* ---------- state ---------- */
 const S = {
   events: [], hidden: {}, marks: {}, members: {}, friendPicks: {}, config: {}, household: null, isAdmin: false, invites: {}, settings: {emails: []}, meta: null,
-  view: "home", xc:"", gn:"", th:0, lv:"", ct:"", lim:{}, oursMode:"list", hidePrefs:{}, opicks:{}, outdoor:{trek:[],winter:[],camp:[]}, aud: "all", cats: new Set(), toggles: new Set(), when: "all", region: "all", q: "",
+  view: "home", xc:"", gn:"", th:0, lv:"", ct:"", lim:{}, oursMode:"list", hidePrefs:{}, opicks:{}, plans:[], cityArea:{}, outdoor:{trek:[],winter:[],camp:[]}, aud: "all", cats: new Set(), toggles: new Set(), when: "all", region: "all", q: "",
   whoTab: "Parents", calMonth: new Date(TODAY.getFullYear(), TODAY.getMonth(), 1), calSel: null,
   db: null, user: null, mcp: null, uid: null, me: null, loaded: false, dbFailed: false, canWrite: true
 };
@@ -65,7 +65,8 @@ function isNew(e){
 }
 function isHot(e){ return e.ticketStatus==="selling fast" || (e.ticketStatus==="not yet on sale") ; }
 /* only ever put http(s) links into href attributes (event data comes from the web) */
-function safeHref(u){ u=String(u||"").trim(); return /^https?:\/\//i.test(u) ? u : ""; }
+function safeHref(u){ u=String(u||"").trim(); if(S.badLinks && S.badLinks.has(u)) return ""; return /^https?:\/\//i.test(u) ? u : ""; }
+async function loadBadLinks(){ try{ const {data}=await sb.from("link_checks").select("url").eq("ok",false); S.badLinks=new Set((data||[]).map(r=>r.url)); }catch(x){} }
 
 /* ---------- activity log (admin page) ---------- */
 const LOGQ=[]; let logT=null;
@@ -340,7 +341,7 @@ async function toggleOPick(id){
   else if(on) toast("Saved to Our plans. Invite others from the page.");
 }
 function oWhoLine(id){ const ps=oPeople(id).filter(u=>u!==S.uid); return ps.length?ps.map(u=>esc(personName(u))).join(" & ")+(ps.length>1?" want to go":" wants to go"):""; }
-function oBar(id){ const on=oWant(id); return `<div class="obar"><button type="button" class="btn ${on?"on":"primary"}" data-owant="${esc(id)}" aria-pressed="${on}">${icon("heart")} ${on?"You want to go":"I want to go"}</button><div class="calwrap"><button type="button" class="btn" data-oinv="${esc(id)}" aria-expanded="false">${icon("users")} Invite</button><div class="calpop oinvpop" hidden><button type="button" data-oshare="wa" data-id="${esc(id)}">${icon("wa")} WhatsApp</button><button type="button" data-oshare="mail" data-id="${esc(id)}">${icon("mail")} Email</button><button type="button" data-oshare="more" data-id="${esc(id)}">${icon(navigator.share||window.SO_native.isNative?"share":"link")} ${navigator.share||window.SO_native.isNative?"More options":"Copy link"}</button></div></div></div><p class="owho">${oWhoLine(id)}</p>`; }
+function oBar(id){ const on=oWant(id); const [k]=oFind(id); return `<button type="button" class="btn primary plstart" data-plan-start="${esc(k)}|${esc(id)}">${icon("calq")} Plan it${partnerName()?" with "+esc(partnerName()):""}</button><div class="obar"><button type="button" class="btn ${on?"on":""}" data-owant="${esc(id)}" aria-pressed="${on}">${icon("heart")} ${on?"You want to go":"I want to go"}</button><div class="calwrap"><button type="button" class="btn" data-oinv="${esc(id)}" aria-expanded="false">${icon("users")} Invite</button><div class="calpop oinvpop" hidden><button type="button" data-oshare="wa" data-id="${esc(id)}">${icon("wa")} WhatsApp</button><button type="button" data-oshare="mail" data-id="${esc(id)}">${icon("mail")} Email</button><button type="button" data-oshare="more" data-id="${esc(id)}">${icon(navigator.share||window.SO_native.isNative?"share":"link")} ${navigator.share||window.SO_native.isNative?"More options":"Copy link"}</button></div></div></div><p class="owho">${oWhoLine(id)}</p>`; }
 function refreshOSheet(id){ const b=document.querySelector(`#sheetHost [data-osheet="${CSS.escape(id)}"]`); if(b) b.innerHTML=oBar(id); }
 async function shareOutdoor(id, how){
   const [k,x]=oFind(id); if(!x) return;
@@ -434,6 +435,10 @@ function homeView(){
   const pickO=pool.length?pool[(TODAY.getDate()+TODAY.getMonth())%pool.length]:null;
   const who=S.aud==="Parents"?"for you two":S.aud==="Kids"?"for the kids":"for you";
   let h="";
+  const need=(S.plans||[]).filter(p=>p.status==="proposed" && !(p.votes||{})[S.uid]);
+  const agreed=(S.plans||[]).filter(p=>p.status==="agreed" && p.chosen_date>=ymd(TODAY)).sort((a,b)=>a.chosen_date.localeCompare(b.chosen_date));
+  if(need.length) h+=need.slice(0,2).map(p=>`<button type="button" class="planban" data-plan-open="${esc(p.id)}"><span>🗓️</span><span><b>${esc(personName(p.created_by))} wants to go: ${esc(p.title)}</b><small>Pick a day that works for you</small></span><span aria-hidden="true">›</span></button>`).join("");
+  else if(agreed.length) h+=`<button type="button" class="planban ok" data-plan-open="${esc(agreed[0].id)}"><span>✅</span><span><b>Next up: ${esc(agreed[0].title)}</b><small>${dayLabel(agreed[0].chosen_date)}</small></span><span aria-hidden="true">›</span></button>`;
   h+=`<p class="hello">${esc(DOW[TODAY.getDay()])} ${TODAY.getDate()} ${MONL[TODAY.getMonth()]} · ${list.length} upcoming</p>`;
   if(winter&&(wAtt.length||wEv.length)){ h+=sec2("Winter fun this weekend", "outdoors", "sledging, skating, snow")+`<div class="rail wrail">${wAtt.slice(0,3).map(winCard).join("")}${wEv.map(card2).join("")}${wAtt.slice(3).map(winCard).join("")}</div>`; }
   h+=sec2("This weekend "+who, "explore", `${DOW[wa.getDay()]} ${wa.getDate()} – ${DOW[wb.getDay()]} ${wb.getDate()} ${MON[wb.getMonth()]}`);
@@ -537,6 +542,114 @@ function openCamp(id){ const c=(S.outdoor.camp||[]).find(w=>w.id===id); if(!c) r
   <ul class="ofacts">${fact("Price",c.price_text)}${fact("Season",c.season)}${fact("Rules",LEGS[c.legal]||c.legal)}${fact("From Zurich",c.from_zurich_min?"about "+c.from_zurich_min+" min":"")}</ul>
   <div class="btnrow">${lk(c.url,"Website & booking")}</div>`, id); }
 
+
+/* ---------- family plans: "I want to go" → a plan we agree on ---------- */
+async function loadPlans(){ try{ const {data}=await sb.from("plans").select("*").in("status",["proposed","agreed"]).order("created_at",{ascending:false}); S.plans=data||[]; }catch(x){ S.plans=S.plans||[]; } }
+function partnerName(){ const o=Object.values(S.members).filter(m=>m.user_id!==S.uid); return o.length?o.map(m=>m.display_name||"your partner").join(" & "):""; }
+function itemOf(ref){ if(!ref) return null; if(ref.kind==="event"){ const e=S.events.find(x=>x.id===ref.id); return e?{kind:"event",id:e.id,name:e.title,area:areaOfEvent(e),meta:[whenText(e),e.city].filter(Boolean).join(" · "),e}:null; } const [k,x]=oFind(ref.id); return x?{kind:k,id:x.id,name:x.name,area:x.area,meta:k==="winter"?[x.kind,x.place].filter(Boolean).join(" · "):k==="trek"?[LVL[x.level]?LVL[x.level][0]:"",kmT(x),durT(x)].filter(Boolean).join(" · "):[x.type,x.price_text].filter(Boolean).join(" · "),x}:null; }
+function areaOfEvent(e){ return (S.cityArea&&S.cityArea[e.city])||""; }
+function ymdS(d){ return ymd(d); }
+function dayLabel(s){ const d=parseD(s); return DOW[d.getDay()]+" "+d.getDate()+" "+MON[d.getMonth()]; }
+function candidateDates(main){
+  const out=[];
+  if(main.kind==="event"){ const e=main.e; let d=dayOnly(evStart(e)); const en=dayOnly(evEnd(e)); if(d<TODAY) d=TODAY; for(let i=0; d<=en && out.length<8; i++, d=addDays(d,1)){ if(spanDays(e)<3 || d.getDay()===0||d.getDay()===6) out.push(ymdS(d)); } if(!out.length) out.push(ymdS(dayOnly(evStart(e)))); return out; }
+  let d=addDays(TODAY,1); while(out.length<8){ if(d.getDay()===6||d.getDay()===0) out.push(ymdS(d)); d=addDays(d,1); }
+  return out;
+}
+function nearbyFor(main, dates){
+  const area=main.area; if(!area) return [];
+  const O=S.outdoor||{}, out=[];
+  ["winter","trek","camp"].forEach(k=>(O[k]||[]).forEach(x=>{ if(x.area===area && x.id!==main.id){ if(k==="trek" && [12,1,2,3].includes(TODAY.getMonth()+1) && x.level!=="winter") return; out.push({kind:k,id:x.id}); } }));
+  const ds=dates.length?dates:candidateDates(main);
+  const a=parseD(ds[0]), b=parseD(ds[ds.length-1]);
+  S.events.filter(e=>!isPast(e) && e.id!==main.id && areaOfEvent(e)===area && overlaps(e,a,b) && spanDays(e)<30).slice(0,6).forEach(e=>out.push({kind:"event",id:e.id}));
+  return out.slice(0,10);
+}
+const PD={};
+function openPlanner(kind, id){
+  const main=itemOf({kind,id}); if(!main){ toast("Couldn't find that one."); return; }
+  PD.main=main; PD.dates=new Set(); PD.who=PD.who||"family"; PD.extras=new Set();
+  drawPlanner(); track("plan_open", kind==="event"?id:null, {kind, id});
+}
+function drawPlanner(){
+  const m=PD.main, cand=candidateDates(m), near=nearbyFor(m,[...PD.dates].sort());
+  const pn=partnerName();
+  sheetShell("Plan it", `<div class="pl">
+    <div class="plhead"><b>${esc(m.name)}</b><small>${esc(m.meta||"")}</small></div>
+    <h3 class="plh">When could you go?</h3><p class="plsub">Pick up to 3 days. ${pn?esc(pn)+" picks the one that works.":"Everyone in your household picks the one that works."}</p>
+    <div class="pldates">${cand.map(d=>`<button type="button" class="chip" data-pdate="${d}" aria-pressed="${PD.dates.has(d)}">${dayLabel(d)}</button>`).join("")}</div>
+    <h3 class="plh">Who's coming?</h3>
+    <div class="pldates">${[["us","Us two"],["family","Whole family"],["friends","Family + friends"]].map(([k,l])=>`<button type="button" class="chip" data-pwho="${k}" aria-pressed="${PD.who===k}">${l}</button>`).join("")}</div>
+    ${near.length?`<h3 class="plh">Make a day of it</h3><p class="plsub">Also nearby${m.area?" in "+esc(m.area):""}. Tick what you'd add.</p><div class="plnear">${near.map(r=>{ const it=itemOf(r); if(!it) return ""; const k=r.kind+"|"+r.id; return `<label class="plitem"><input type="checkbox" data-pextra="${esc(k)}" ${PD.extras.has(k)?"checked":""}><span><b>${esc(it.name)}</b><small>${esc(it.meta||"")}</small></span></label>`; }).join("")}</div>`:""}
+    <button type="button" class="btn primary plgo" data-psend ${PD.dates.size?"":"disabled"}>${PD.dates.size?(pn?"Send to "+esc(pn):"Save the plan"):"Pick at least one day"}</button>
+  </div>`);
+}
+async function sendPlan(){
+  const m=PD.main, dates=[...PD.dates].sort();
+  const row={title:m.name, area:m.area||null, main:{kind:m.kind,id:m.id}, extras:[...PD.extras].map(k=>{ const i=k.indexOf("|"); return {kind:k.slice(0,i), id:k.slice(i+1)}; }), who:PD.who, dates, votes:{}};
+  if(dates.length===1) row.votes[S.uid]=dates[0];
+  const b=document.querySelector("[data-psend]"); if(b){ b.disabled=true; b.textContent="Saving…"; }
+  const {data,error}=await sb.from("plans").insert(row).select().single();
+  if(error){ toast("Couldn't save the plan: "+error.message); drawPlanner(); return; }
+  track("plan_created", null, {kind:m.kind, n:dates.length, extras:row.extras.length});
+  if(m.kind!=="event" && !oWant(m.id)) toggleOPick(m.id);
+  await loadPlans();
+  openPlan(data.id, true);
+}
+function planLink(p){ return origin()+"/?p="+encodeURIComponent(p.id); }
+function kidsLink(p){ return origin()+"/kids.html?t="+encodeURIComponent(p.kids_token); }
+function planText(p){ const it=itemOf(p.main); const ex=(p.extras||[]).map(itemOf).filter(Boolean).map(x=>"+ "+x.name); return `${p.title}${p.area?" ("+p.area+")":""}\n${p.chosen_date?"📅 "+dayLabel(p.chosen_date):"Which day works? "+(p.dates||[]).map(dayLabel).join(" / ")}${ex.length?"\n"+ex.join("\n"):""}`; }
+async function sharePlan(id, how){
+  const p=(S.plans||[]).find(x=>x.id===id); if(!p) return;
+  const url=how==="kids"?kidsLink(p):planLink(p), text=how==="kids"?`🎒 Our next adventure: ${p.title}${p.chosen_date?" on "+dayLabel(p.chosen_date):""}!`:planText(p);
+  track("plan_share", null, {via:how});
+  const t=`${text}\n\n${url}`;
+  if(window.SO_native.isNative && await window.SO_native.share({title:p.title,text:t})) return;
+  if(how==="wa"||how==="kids"){ window.open("https://wa.me/?text="+encodeURIComponent(t), "_blank", "noopener"); return; }
+  if(navigator.share){ try{ await navigator.share({title:p.title, text, url}); }catch(e){} return; }
+  copyPlain(url, "Link copied.");
+}
+function icsFor(p){
+  const d=(p.chosen_date||"").replace(/-/g,""); if(!d) return null;
+  const nd=ymd(addDays(parseD(p.chosen_date),1)).replace(/-/g,"");
+  const ex=(p.extras||[]).map(itemOf).filter(Boolean).map(x=>"- "+x.name).join("\\n");
+  const desc=(itemOf(p.main)||{}).meta+(ex?"\\nAlso: \\n"+ex:"")+"\\n"+planLink(p);
+  return ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Swiss Outings//EN","BEGIN:VEVENT","UID:plan-"+p.id+"@swissoutings.com","DTSTAMP:"+new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z","DTSTART;VALUE=DATE:"+d,"DTEND;VALUE=DATE:"+nd,"SUMMARY:"+p.title.replace(/[,;]/g," "),"LOCATION:"+(p.area||"").replace(/[,;]/g," "),"DESCRIPTION:"+desc.replace(/[,;]/g," "),"BEGIN:VALARM","TRIGGER:-P3D","ACTION:DISPLAY","DESCRIPTION:Check snow, weather and tickets","END:VALARM","BEGIN:VALARM","TRIGGER:-PT14H","ACTION:DISPLAY","DESCRIPTION:Tomorrow: "+p.title.replace(/[,;]/g," "),"END:VALARM","END:VEVENT","END:VCALENDAR"].join("\r\n");
+}
+function planGcal(p){ const d=p.chosen_date.replace(/-/g,""), nd=ymd(addDays(parseD(p.chosen_date),1)).replace(/-/g,""); const ex=(p.extras||[]).map(itemOf).filter(Boolean).map(x=>"• "+x.name).join("\n"); return "https://calendar.google.com/calendar/render?action=TEMPLATE&text="+encodeURIComponent(p.title)+"&dates="+d+"/"+nd+"&details="+encodeURIComponent(((itemOf(p.main)||{}).meta||"")+(ex?"\nAlso:\n"+ex:"")+"\n"+planLink(p))+"&location="+encodeURIComponent(p.area||""); }
+function planCal(id){ const p=(S.plans||[]).find(x=>x.id===id); if(!p||!p.chosen_date) return; const ics=icsFor(p); track("plan_calendar"); const blob=new Blob([ics],{type:"text/calendar"}); const u=URL.createObjectURL(blob); const a=document.createElement("a"); a.href=u; a.download="swiss-outings-plan.ics"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),4000); }
+async function votePlan(id, date){
+  const p=(S.plans||[]).find(x=>x.id===id); if(p){ p.votes=Object.assign({},p.votes||{}); p.votes[S.uid]=date; }
+  openPlan(id); const {data,error}=await sb.rpc("vote_plan",{p_id:id, p_date:date});
+  if(error){ toast("Couldn't save: "+error.message); return; }
+  await loadPlans(); render(); openPlan(id);
+  if(data && data.status==="agreed") toast("It's a plan! "+dayLabel(data.chosen_date)+". Add it to your calendar.");
+}
+function planCardHTML(p){
+  const ex=(p.extras||[]).length;
+  return `<button type="button" class="plcard ${p.status}" data-plan-open="${esc(p.id)}"><span class="plst">${p.status==="agreed"?"✓ "+dayLabel(p.chosen_date):"Pick a day"}</span><b>${esc(p.title)}</b><small>${esc([p.area, ex?"+"+ex+" more":""].filter(Boolean).join(" · "))}</small></button>`;
+}
+function openPlan(id, fresh){
+  const p=(S.plans||[]).find(x=>x.id===id); if(!p){ toast("That plan was removed."); return; }
+  const it=itemOf(p.main), ex=(p.extras||[]).map(itemOf).filter(Boolean);
+  const voters=d=>Object.entries(p.votes||{}).filter(([,v])=>v===d).map(([u])=>`<span class="av sm" style="background:${colorFor(u)}" title="${esc(personName(u))}">${esc(initials(personName(u)))}</span>`).join("");
+  const mine=(p.votes||{})[S.uid];
+  const pn=partnerName();
+  sheetShell(p.status==="agreed"?"It's a plan":"Our plan", `<div class="pl">
+    <div class="plhead"><b>${esc(p.title)}</b><small>${esc(it?it.meta:"")}${p.area?" · "+esc(p.area):""}</small></div>
+    ${fresh?`<div class="plok">Saved. ${pn?esc(pn)+" sees it in Our plans and picks a day.":"Share it so others can pick a day."}</div>`:""}
+    ${p.status==="agreed"?`<div class="plagreed"><b>${dayLabel(p.chosen_date)}</b><span>Everyone's in.</span></div>
+      <div class="plbtns"><button type="button" class="btn primary" data-plan-cal="${esc(p.id)}">${icon("cal")} Add to calendar</button><a class="btn" href="${esc(planGcal(p))}" target="_blank" rel="noopener">${icon("cal")} Google Calendar</a></div>`
+    :`<h3 class="plh">Which day works?</h3><div class="plvote">${(p.dates||[]).map(d=>`<button type="button" class="vote ${mine===d?"on":""}" data-plan-vote="${esc(p.id)}" data-d="${d}"><b>${dayLabel(d)}</b><span>${voters(d)||'<small>No picks yet</small>'}</span></button>`).join("")}</div>`}
+    ${ex.length?`<h3 class="plh">The day</h3><ol class="plday"><li><b>${esc(it?it.name:p.title)}</b></li>${ex.map(x=>`<li>${esc(x.name)}<small>${esc(x.meta||"")}</small></li>`).join("")}</ol>`:""}
+    <h3 class="plh">Share</h3>
+    <div class="plbtns"><button type="button" class="btn" data-plan-share="${esc(p.id)}" data-how="wa">${icon("wa")} ${pn?"Send to "+esc(pn):"WhatsApp"}</button><button type="button" class="btn" data-plan-share="${esc(p.id)}" data-how="more">${icon("share")} Invite friends</button></div>
+    <button type="button" class="kidsbtn" data-plan-share="${esc(p.id)}" data-how="kids"><span>🎒</span><span><b>Kids' page</b><small>A fun page with a countdown and packing list to send the kids</small></span></button>
+    <p class="plfoot"><a href="${esc(kidsLink(p))}" target="_blank" rel="noopener">Preview kids' page</a> · <a href="#" data-plan-cancel="${esc(p.id)}">Cancel plan</a></p>
+  </div>`);
+}
+async function cancelPlan(id){ await sb.from("plans").update({status:"cancelled", updated_at:new Date().toISOString()}).eq("id",id); await loadPlans(); closeSheet(); render(); toast("Plan cancelled."); }
+
 /* ---------- views ---------- */
 function render(){
   document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.view===S.view));
@@ -617,7 +730,8 @@ function oursView(){
   const seg=`<div class="oseg"><button type="button" data-oursmode="list" aria-pressed="${S.oursMode!=="cal"}">List</button><button type="button" data-oursmode="cal" aria-pressed="${S.oursMode==="cal"}">Calendar</button></div>`;
   const foot=nh?`<button type="button" class="hidlink" data-hidden-open>Hidden (${nh})</button>`:"";
   if(S.oursMode==="cal") return seg+calendarView()+foot;
-  let h=seg+(window.SO_planner?window.SO_planner.tripsSection():"");
+  const pl=(S.plans||[]);
+  let h=seg+sec("Our plans", pl.length, "pick a day together")+(pl.length?`<div class="plrail">${pl.map(planCardHTML).join("")}</div>`:`<div class="empty">Tap <b>Plan it</b> on anything you'd like to do. You pick a few days, ${esc(partnerName()||"your partner")} picks one, and it lands in your calendar.</div>`)+(window.SO_planner?window.SO_planner.tripsSection():"");
   h+=sec("We're going", going.length)+(going.length?`<div class="grid">${going.map(card2).join("")}</div>`:`<div class="empty">Mark events ✓ Going and they'll collect here.</div>`);
   h+=sec("You're both keen", both.length, "time to decide")+(both.length?`<div class="grid">${both.map(card2).join("")}</div>`:`<div class="empty">When you both tap ♥ Keen on the same event, it shows up here.</div>`);
   h+=sec("One of you is keen", keen.length)+(keen.length?`<div class="grid">${keen.map(card2).join("")}</div>`:`<div class="empty">Nothing yet.</div>`);
@@ -680,6 +794,7 @@ function openSheet(id){
       ${e.summary?`<p class="lede">${esc(e.summary)}</p>`:""}
       ${e.confidence==="likely"?`<div class="note warn">Date not confirmed yet: it's based on previous years, so check the official page before booking.</div>`:""}
       <section class="plan" aria-label="Plan it">
+        <button class="btn primary plstart" type="button" data-plan-start="event|${eid}">${icon("calq")} Plan it${partnerName()?" with "+esc(partnerName()):""}</button>
         <div class="planrow"><button class="btn when" type="button" data-act="when" data-id="${eid}">${icon("calq")} When can we go?</button>
           <div class="calwrap"><button class="btn" type="button" data-act="calmenu" data-id="${eid}" aria-expanded="false">${icon("cal")} Add to calendar</button>
             <div class="calpop" hidden><button type="button" data-act="cal" data-id="${eid}">${icon("cal")} Phone calendar</button><a href="${esc(gcalUrl(e))}" target="_blank" rel="noopener" data-track="calendar" data-id="${eid}">${icon("cal")} Google Calendar</a></div></div></div>
@@ -689,7 +804,7 @@ function openSheet(id){
       <div id="tixPanel">${S.tixOpen===e.id?tixHTML(e):""}</div>
       ${e.description?`<div class="about ${long?"clamp":""}"><p>${esc(e.description)}</p>${long?`<button type="button" class="more" data-act="readmore">Read more</button>`:""}</div>`:""}
       <ul class="facts2">${facts.map(f=>`<li>${f[0]}<span>${f[1]}</span>${f[2]}</li>`).join("")}</ul>
-      <p class="links">${official?`<a href="${esc(official)}" target="_blank" rel="noopener" data-track="official" data-id="${eid}">${icon("link")} Website</a>`:""}<a href="${esc(video)}" target="_blank" rel="noopener" data-track="video" data-id="${eid}">${icon("play")} Video</a><a href="${esc(photos)}" target="_blank" rel="noopener" data-track="photos" data-id="${eid}">${icon("img")} Photos</a></p>
+      <p class="links">${official?`<a href="${esc(official)}" target="_blank" rel="noopener" data-track="official" data-id="${eid}">${icon("link")} Website</a>`:`<a href="https://www.google.com/search?q=${encodeURIComponent(e.title+" "+(e.city||""))}" target="_blank" rel="noopener" data-track="official" data-id="${eid}">${icon("link")} Find it online</a>`}<a href="${esc(video)}" target="_blank" rel="noopener" data-track="video" data-id="${eid}">${icon("play")} Video</a><a href="${esc(photos)}" target="_blank" rel="noopener" data-track="photos" data-id="${eid}">${icon("img")} Photos</a></p>
       ${(e.tags||[]).length?`<p class="tagline">${(e.tags||[]).map(esc).join(" · ")}</p>`:""}
       <p class="sfoot"><button type="button" class="quiet" data-act="skip" data-id="${eid}">${icon("x")} Not for us</button>${src?`<span>Source: <a href="${esc(src)}" target="_blank" rel="noopener" data-track="official" data-id="${eid}">${esc(hostOf(src))}</a></span>`:""}</p>
     </div>
@@ -1150,6 +1265,19 @@ document.addEventListener("click", ev=>{
   const t=ev.target;
   const act=t.closest("[data-act]");
   if(act){ ev.stopPropagation(); const id=act.dataset.id; if(act.dataset.act==="listen"){ listen(id); return; } if(act.dataset.act==="sharemenu"){ togglePop("#sharePop", act); return; } if(act.dataset.act==="calmenu"){ togglePop(".calpop", act); return; } if(act.dataset.act==="readmore"){ const a=act.closest(".about"); a&&a.classList.remove("clamp"); act.remove(); return; } if(act.dataset.act==="when"){ whenCanWeGo(id); return; } if(act.dataset.act==="bookon"){ bookOn(id, act.dataset.on); return; } if(act.dataset.act==="calconnect"){ openCalendarConnect(); return; } if(act.dataset.act==="skip") hideEvent(id); else if(act.dataset.act==="int") setMark(id,"interested"); else if(act.dataset.act==="go") setMark(id,"going"); else if(act.dataset.act==="cal") addToCalendar(id); else if(act.dataset.act==="tix"){ ev.preventDefault(); openTix(id); } else if(act.dataset.act==="tixrefresh") loadTix(id,true); else if(act.dataset.act==="tixclose"){ if(S.tixOpen===id) openTix(id); } return; }
+  { const q=t.closest("[data-plan-start],[data-pdate],[data-pwho],[data-pextra],[data-psend],[data-plan-open],[data-plan-vote],[data-plan-cal],[data-plan-share],[data-plan-cancel]");
+    if(q){ const x=q.dataset; if(!x.pextra){ ev.preventDefault(); } ev.stopPropagation();
+      if(x.planStart){ const i=x.planStart.indexOf("|"); openPlanner(x.planStart.slice(0,i), x.planStart.slice(i+1)); return; }
+      if(x.pdate){ if(PD.dates.has(x.pdate)) PD.dates.delete(x.pdate); else if(PD.dates.size<3) PD.dates.add(x.pdate); else toast("Up to 3 days."); drawPlanner(); return; }
+      if(x.pwho){ PD.who=x.pwho; drawPlanner(); return; }
+      if(x.pextra){ if(q.checked) PD.extras.add(x.pextra); else PD.extras.delete(x.pextra); return; }
+      if(x.psend!==undefined){ if(PD.dates.size) sendPlan(); return; }
+      if(x.planOpen){ openPlan(x.planOpen); return; }
+      if(x.planVote){ votePlan(x.planVote, x.d); return; }
+      if(x.planCal){ planCal(x.planCal); return; }
+      if(x.planShare){ sharePlan(x.planShare, x.how); return; }
+      if(x.planCancel){ if(q.dataset.sure!=="1"){ q.dataset.sure="1"; q.textContent="Tap again to cancel"; return; } cancelPlan(x.planCancel); return; }
+    } }
   { const ow=t.closest("[data-owant]"); if(ow){ ev.stopPropagation(); toggleOPick(ow.dataset.owant); return; }
     const oi=t.closest("[data-oinv]"); if(oi){ ev.stopPropagation(); togglePop(".oinvpop", oi); return; }
     const os=t.closest("[data-oshare]"); if(os){ ev.stopPropagation(); shareOutdoor(os.dataset.id, os.dataset.oshare); return; } }
@@ -1220,5 +1348,5 @@ $("#region").addEventListener("change", e=>{ S.region=e.target.value; render(); 
 
 /* ---------- boot ---------- */
 buildFilters(); render();
-window.__app={loadOPicks,openOutdoor,loadHidePrefs,loadOutdoor,loadEmailPrefs,setWeekly,S,render,buildFilters,parseD,isPast,poster,esc,fmtStamp,toast,isNew,openSettings,openSheet,track,flushLog,maybeShowTips,openTips,openInvite,openContact,sheetShell,icon,closeSheet,authHeader,ymd,addDays,TODAY,whenText,copyPlain};
+window.__app={loadPlans,openPlan,loadBadLinks,loadOPicks,openOutdoor,loadHidePrefs,loadOutdoor,loadEmailPrefs,setWeekly,S,render,buildFilters,parseD,isPast,poster,esc,fmtStamp,toast,isNew,openSettings,openSheet,track,flushLog,maybeShowTips,openTips,openInvite,openContact,sheetShell,icon,closeSheet,authHeader,ymd,addDays,TODAY,whenText,copyPlain};
 })();

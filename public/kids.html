@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Our next adventure · Swiss Outings</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0B3D66">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,700..900&family=Instrument+Sans:wght@400;600;700&display=swap">
+<style>
+:root{--sky:#0B3D66;--snow:#F4F8FB;--sun:#FFD43B;--red:#D52B1E;--ink:#14181D}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.5 "Instrument Sans",system-ui,sans-serif;color:var(--ink);background:linear-gradient(180deg,var(--sky) 0 46vh,var(--snow) 46vh);min-height:100vh}
+.wrap{max-width:560px;margin:0 auto;padding:calc(28px + env(safe-area-inset-top,0px)) 18px 40px}
+.hero{color:#fff;text-align:center;position:relative}
+.hero svg{width:100%;height:110px;display:block;margin-top:8px}
+h1{font-family:Archivo,sans-serif;font-stretch:112%;font-weight:900;font-size:clamp(30px,8vw,44px);line-height:1.05;margin:6px 0 4px}
+.kick{display:inline-block;background:rgba(255,255,255,.16);border-radius:999px;padding:5px 14px;font-weight:700;font-size:14px}
+.count{display:flex;justify-content:center;gap:10px;margin:18px 0 0}
+.count div{background:#fff;color:var(--ink);border-radius:18px;padding:12px 16px;min-width:88px;box-shadow:0 12px 30px -14px rgba(0,0,0,.5)}
+.count b{display:block;font:900 40px/1 Archivo,sans-serif;color:var(--red)}
+.count span{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#5A646D}
+.card{background:#fff;border-radius:22px;padding:18px;margin-top:16px;box-shadow:0 16px 40px -28px rgba(0,0,0,.35)}
+.card h2{margin:0 0 10px;font:900 22px/1.1 Archivo,sans-serif}
+.step{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid #E6ECEF}
+.step:first-of-type{border-top:0}
+.step .e{font-size:28px;line-height:1}
+.step b{display:block}
+.step small{color:#5A646D}
+.pack{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pack label{display:flex;gap:8px;align-items:center;background:var(--snow);border-radius:12px;padding:10px;font-weight:600;cursor:pointer}
+.pack input{width:20px;height:20px;accent-color:var(--red)}
+.fact{background:var(--sun);border-radius:18px;padding:14px 16px;font-weight:600;margin-top:16px}
+.foot{text-align:center;color:#5A646D;font-size:13px;margin-top:22px}
+.empty{color:#fff;text-align:center;padding:60px 10px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="empty">Loading your adventure…</div></div>
+<script src="/vendor/supabase.min.js"></script>
+<script src="/config.js"></script>
+<script>
+(async function(){
+  const C=window.SO_CONFIG, sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:false}});
+  const el=document.getElementById("app"), t=new URLSearchParams(location.search).get("t")||"";
+  const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const {data:p}=await sb.rpc("kids_plan",{p_token:t});
+  if(!p){ el.innerHTML=`<div class="empty">This adventure link has finished or was changed. Ask Mum or Dad for the new one!</div>`; return; }
+  const refs=[p.main].concat(p.extras||[]);
+  const oIds=refs.filter(r=>r.kind!=="event").map(r=>r.id), eIds=refs.filter(r=>r.kind==="event").map(r=>r.id);
+  const [o,e]=await Promise.all([oIds.length?sb.from("outdoor_items").select("id,kind,data").in("id",oIds):{data:[]}, eIds.length?sb.from("events").select("id,data").in("id",eIds):{data:[]}]);
+  const byId={}; (o.data||[]).forEach(r=>byId[r.id]=Object.assign({kind:r.kind},r.data)); (e.data||[]).forEach(r=>byId[r.id]=Object.assign({kind:"event",name:r.data.title,highlight:r.data.summary},r.data));
+  const items=refs.map(r=>byId[r.id]).filter(Boolean);
+  const emo=x=>{ const s=((x.kind||"")+" "+(x.name||"")+" "+(x.category||"")).toLowerCase(); return /sled|toboggan|rodel|schlitt/.test(s)?"🛷":/skat|ice rink|eis/.test(s)?"⛸️":/therm|bath|spa/.test(s)?"♨️":/ski/.test(s)?"⛷️":/husky|dog/.test(s)?"🐕":/train|bahn/.test(s)?"🚂":/camp|straw|tipi|hut/.test(s)?"🏕️":/trek|hike|walk|trail/.test(s)?"🥾":/music|concert/.test(s)?"🎵":/circus/.test(s)?"🎪":"⭐"; };
+  const all=items.map(x=>((x.kind||"")+" "+(x.name||"")).toLowerCase()).join(" ");
+  const winter=/sled|toboggan|ski|snow|skat|ice|winter|schlitt/.test(all);
+  const pack=["Water bottle","Snacks","Sunglasses","Phone charger"].concat(winter?["Warm gloves","Hat","Snow boots","Extra socks"]:["Comfy shoes","Sun cream","Rain jacket"]).concat(/therm|bath|spa/.test(all)?["Swimsuit","Towel"]:[]).concat(/sled|toboggan|schlitt/.test(all)?["Ski goggles"]:[]);
+  const facts=["Switzerland has more than 1,500 lakes.","The Swiss invented the modern toboggan race: the Cresta Run in St. Moritz started in 1884!","Swiss trains are so punctual that 9 out of 10 arrive on time.","A Swiss cow can wear a bell weighing up to 5 kg on festival days.","The Rhaetian Railway's red trains cross 196 bridges between Thusis and Tirano."];
+  const fact=facts[(p.title||"").length%facts.length];
+  const d=p.date?new Date(p.date+"T09:00:00"):null; const now=new Date();
+  const days=d?Math.max(0,Math.ceil((new Date(p.date+"T00:00:00")-new Date(now.getFullYear(),now.getMonth(),now.getDate()))/864e5)):null;
+  const DOW=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"], MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
+  el.innerHTML=`<section class="hero"><span class="kick">${p.agreed?"🎉 It's happening!":"🤔 Coming soon"}</span>
+    <h1>${esc(p.title)}</h1><p style="margin:0;opacity:.9">${esc(p.area||"")}${d?" · "+DOW[d.getDay()]+" "+d.getDate()+" "+MON[d.getMonth()]:""}</p>
+    ${days!=null?`<div class="count"><div><b>${days}</b><span>${days===1?"sleep to go":"sleeps to go"}</span></div></div>`:""}
+    <svg viewBox="0 0 400 110" preserveAspectRatio="none" aria-hidden="true"><path d="M0 110 L70 40 L110 70 L170 10 L240 80 L290 45 L340 75 L400 30 L400 110Z" fill="rgba(255,255,255,.25)"/><path d="M158 22 L170 10 L182 22 L176 19 L170 25 L164 19Z" fill="#fff"/><path d="M0 110 L60 85 L140 104 L220 78 L300 100 L400 84 L400 110Z" fill="#F4F8FB"/></svg></section>
+    <section class="card"><h2>What we'll do</h2>${items.map(x=>`<div class="step"><span class="e">${emo(x)}</span><span><b>${esc(x.name||x.title)}</b><small>${esc(x.highlight||x.summary||"")}</small></span></div>`).join("")}</section>
+    <section class="card"><h2>Pack your bag</h2><div class="pack">${pack.map((k,i)=>`<label><input type="checkbox" id="k${i}"> ${esc(k)}</label>`).join("")}</div></section>
+    <div class="fact">💡 Did you know? ${esc(fact)}</div>
+    <p class="foot">Made with Swiss Outings</p>`;
+  try{ const key="kids-"+t; const saved=JSON.parse(localStorage.getItem(key)||"{}"); document.querySelectorAll(".pack input").forEach(i=>{ i.checked=!!saved[i.id]; i.onchange=()=>{ saved[i.id]=i.checked; localStorage.setItem(key,JSON.stringify(saved)); }; }); }catch(x){}
+})();
+</script>
+</body>
+</html>

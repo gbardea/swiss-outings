@@ -16,6 +16,7 @@ if(params.get("invite")) cacheSet("pending", {invite: params.get("invite").toUpp
 if(params.get("join")) cacheSet("pending", {join: params.get("join").toUpperCase()});
 if(params.get("e")) cacheSet("openEvent", params.get("e"));
 if(params.get("o")) cacheSet("openOutdoor", params.get("o"));
+if(params.get("p")) cacheSet("openPlan", params.get("p"));
 const pending = () => cacheGet("pending") || {};
 
 /* ---------- friendly errors ---------- */
@@ -234,6 +235,7 @@ function realtime(){
   sb.channel("hh-"+S.household.id)
     .on("postgres_changes",{event:"*",schema:"public",table:"picks",filter:"household_id=eq."+S.household.id}, ()=>{ loadPicks().then(A.render); })
     .on("postgres_changes",{event:"*",schema:"public",table:"hidden",filter:"household_id=eq."+S.household.id}, ()=>{ loadHidden().then(A.render); })
+    .on("postgres_changes",{event:"*",schema:"public",table:"plans",filter:"household_id=eq."+S.household.id}, ()=>{ A.loadPlans().then(A.render); })
     .on("postgres_changes",{event:"*",schema:"public",table:"outdoor_picks",filter:"household_id=eq."+S.household.id}, ()=>{ A.loadOPicks().then(A.render); })
     .on("postgres_changes",{event:"*",schema:"public",table:"hidden_prefs",filter:"household_id=eq."+S.household.id}, ()=>{ A.loadHidePrefs().then(A.render); })
     .subscribe();
@@ -266,7 +268,7 @@ async function start(){
   try{
     await Promise.all([loadEvents(), loadConfig()]);
     await adminImports();
-    await Promise.all([loadPicks(), loadHidden(), A.loadHidePrefs(), A.loadOutdoor(), A.loadOPicks(), window.SO_planner ? window.SO_planner.loadTrips() : null, A.loadEmailPrefs()]);
+    await Promise.all([loadPicks(), loadHidden(), A.loadHidePrefs(), A.loadOutdoor(), A.loadOPicks(), A.loadBadLinks(), A.loadPlans(), (async()=>{ try{ const {data}=await sb.from("city_areas").select("city,area"); const m={}; (data||[]).forEach(r=>m[r.city]=r.area); S.cityArea=m; }catch(x){} })(), window.SO_planner ? window.SO_planner.loadTrips() : null, A.loadEmailPrefs()]);
   }catch(e){ console.error(e); if(!S.events.length){ S.dbFailed=true; } }
   S.loaded = true;
   setSubline();
@@ -274,6 +276,8 @@ async function start(){
   realtime();
   A.track("app_open", null, {installed: IG.isStandalone(), platform: IG.platform()});
   if(params.get("cal")){ A.toast(params.get("cal")==="connected" ? "Calendar connected. Tap “When can we go?” on any event." : "Couldn't connect the calendar. Please try again."); history.replaceState(null,"","/"); }
+  const pv = cacheGet("openPlan");
+  if(pv){ cacheSet("openPlan", null); history.replaceState(null,"","/"); S.view="ours"; A.render(); A.openPlan(pv); return; }
   const ov = cacheGet("openOutdoor");
   if(ov){ cacheSet("openOutdoor", null); history.replaceState(null,"","/"); A.openOutdoor(ov); return; }
   const ev = cacheGet("openEvent");
