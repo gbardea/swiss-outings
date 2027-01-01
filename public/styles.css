@@ -916,7 +916,7 @@ body.filters-open header.top{backdrop-filter:none;-webkit-backdrop-filter:none;b
 .orail{grid-auto-columns:minmax(240px,280px)}
 .ocard{display:flex;flex-direction:column;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:16px;overflow:hidden;padding:0;cursor:pointer;font:inherit;color:var(--ink);scroll-snap-align:start}
 .oart{position:relative;height:120px;display:flex;align-items:flex-end;padding:10px}
-.oart .pill,.ohero .pill{position:relative}
+.oart .pill,.ohero .pill{position:relative;background:rgba(12,22,34,.55);border-color:transparent;color:#fff;backdrop-filter:blur(6px)}
 .mtn{position:absolute;inset:0;width:100%;height:100%}
 .obody{display:flex;flex-direction:column;gap:3px;padding:10px 12px 12px}
 .obody b{font-size:15.5px;line-height:1.25}
