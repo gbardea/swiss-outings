@@ -1100,3 +1100,6 @@ body.filters-open header.top{backdrop-filter:none;-webkit-backdrop-filter:none;b
 .planban>span:first-child{font-size:24px}
 .planban>span:nth-child(2){flex:1;display:flex;flex-direction:column}
 .planban small{color:var(--muted)}
+/* Wide screens: rails run to the window edge instead of stopping mid-card at the content edge */
+html{overflow-x:clip}
+@media (min-width:700px){ .rail{margin-right:calc(50% - 50vw);padding-right:calc(50vw - 50%)} }
